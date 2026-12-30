@@ -1,0 +1,1 @@
+export const nav = [["/overview", "Overview"], ["/residences", "Residences"], ["/floor-plans", "Floor plans"], ["/amenities", "Amenities"], ["/location", "Location"], ["/gallery", "Gallery"], ["/commercial", "Commercial"]] as const;

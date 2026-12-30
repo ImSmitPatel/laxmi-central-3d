@@ -1,0 +1,12 @@
+node_modules
+.next
+next-env.d.ts
+*.tsbuildinfo
+.env*
+!.env.example
+.DS_Store
+# large client originals are kept outside version control
+Supplied Assets/
+# lists apartment areas, which are only shared at a site visit
+Software & Design Requirements Specification.md
+.vercel

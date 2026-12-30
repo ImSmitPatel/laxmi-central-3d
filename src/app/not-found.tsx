@@ -1,0 +1,2 @@
+import Link from "next/link";
+export default function NotFound() { return <section className="wrap py-28"><h1 className="text-5xl">We could not find that page</h1><p className="mt-4 text-mute">The address may have changed.</p><div className="mt-8 flex gap-3"><Link href="/" className="btn btn-dark">Go to the home page</Link><Link href="/explore" className="btn btn-line">Explore in 3D</Link></div></section>; }

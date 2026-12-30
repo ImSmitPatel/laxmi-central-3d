@@ -1,0 +1,269 @@
+import * as THREE from "three";
+import { landmarks } from "@/lib/places";
+import type { Ring } from "@/lib/plans";
+import { box, boxOf, cyl, extrude, flat, hash, Parts } from "./kit";
+import { tree } from "./interiors";
+import { amphitheatre } from "./amphitheatre";
+import { fuelStation } from "./fuelStation";
+import { PARK_GROUND, parkPlanting, parkStructures, type ParkData } from "./centralPark";
+import type { Materials } from "./materials";
+
+/** Real context around the plot, prepared by tools/osm/build.py. Coordinates are flat [x, y, x, y…] metres in the CAD frame. */
+interface Grid { x0: number; y0: number; step: number; rows: number[][] }
+interface Data {
+  hills: Grid; patches: Grid[]; falls: number[][]; streams: number[][]; river: number[][]; walks: number[][]; concrete: number[][]; corner: { tiers: number[][]; stage: number[]; round: number[]; gate: number[] }; bush: [number, number][]; buildings: number[][]; roads: number[][]; paths: number[][]; rail: number[][];
+  stations: number[][]; water: number[][]; wetland: number[][]; park: number[][]; open: number[][]; golf: number[][]; sand: number[][]; trees: [number, number][]; pines: [number, number][]; temple: [number, number, number]; amph: [number, number, number]; centralPark: ParkData;
+}
+let pending: Promise<Data> | null = null;
+export const loadSurroundings = () => (pending ??= fetch("/data/surroundings.json").then((r) => { if (!r.ok) throw new Error(`surroundings ${r.status}`); return r.json() as Promise<Data>; }).catch((e) => { pending = null; throw e; }));
+
+const pairs = (a: number[], from = 0): Ring => { const o: Ring = []; for (let i = from; i + 1 < a.length; i += 2) o.push([a[i], a[i + 1]]); return o; };
+/** Collects raw triangles; far cheaper than thousands of small geometries. */
+class Tris {
+  p: number[] = []; c: number[] = []; uv: number[] = [];
+  v(x: number, h: number, y: number, k: THREE.Color, u = 0, v = 0) { this.p.push(x, h, -y); this.c.push(k.r, k.g, k.b); this.uv.push(u, v); }
+  fill(r: Ring, h: number, k: THREE.Color) {
+    const pts = r.map(([x, y]) => new THREE.Vector2(x, y));
+    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(pts, [])) for (const i of THREE.ShapeUtils.area([pts[a], pts[b], pts[c]]) > 0 ? [a, b, c] : [a, c, b]) this.v(r[i][0], h, r[i][1], k);
+  }
+  /** Constant-width strip with mitred bends and rounded ends. */
+  strip(r: Ring, w: number, h: number, k: THREE.Color, caps = true) {
+    const q = w / 2, side = r.map(([x, y], i) => {
+      const a = r[Math.max(0, i - 1)], b = r[Math.min(r.length - 1, i + 1)], n = (p: number[], s: number[]) => { const l = Math.hypot(s[0] - p[0], s[1] - p[1]) || 1; return [-(s[1] - p[1]) / l, (s[0] - p[0]) / l]; };
+      const u = i ? n(a, [x, y]) : n([x, y], b), v = i < r.length - 1 ? n([x, y], b) : u, d = Math.max(0.35, 1 + u[0] * v[0] + u[1] * v[1]);
+      return [((u[0] + v[0]) / d) * q, ((u[1] + v[1]) / d) * q];
+    });
+    for (let i = 0; i + 1 < r.length; i++) {
+      const [a, b] = [r[i], r[i + 1]], [s, t] = [side[i], side[i + 1]];
+      this.v(a[0] - s[0], h, a[1] - s[1], k); this.v(b[0] - t[0], h, b[1] - t[1], k); this.v(b[0] + t[0], h, b[1] + t[1], k);
+      this.v(a[0] - s[0], h, a[1] - s[1], k); this.v(b[0] + t[0], h, b[1] + t[1], k); this.v(a[0] + s[0], h, a[1] + s[1], k);
+    }
+    if (caps) for (const [x, y] of [r[0], r[r.length - 1]]) for (let j = 0; j < 8; j++) { const a = (j * Math.PI) / 4, b = a + Math.PI / 4; this.v(x, h, y, k); this.v(x + Math.cos(a) * q, h, y + Math.sin(a) * q, k); this.v(x + Math.cos(b) * q, h, y + Math.sin(b) * q, k); }
+  }
+  build() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(this.c, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(this.uv, 2));
+    g.computeVertexNormals(); g.computeBoundingSphere();
+    return g;
+  }
+}
+const col = (c: string) => new THREE.Color(c);
+const WALLS = ["#e9e1d1", "#dcd5c8", "#e6d3b8", "#d9cfc4", "#efe8dc", "#d3d0c9", "#e2c9b0", "#cfd4d2"].map(col), SCHOOL = col("#d99a5b"), ROOF = col("#c4beb2");
+
+/** Curved temple spire with its gold finial. */
+function spire(p: Parts, x: number, y: number, base: number, r: number, h: number, stone: string) {
+  const pts = [[1, 0], [1, 0.08], [0.94, 0.1], [0.9, 0.3], [0.76, 0.54], [0.54, 0.76], [0.3, 0.92], [0.34, 0.95], [0.12, 1], [0, 1]].map(([a, b]) => new THREE.Vector2(a * r, b * h));
+  p.add(new THREE.LatheGeometry(pts, 12).translate(x, base, -y), stone);
+  p.add(new THREE.SphereGeometry(r * 0.15, 8, 6).translate(x, base + h + r * 0.1, -y), "#d9a83f").add(new THREE.ConeGeometry(r * 0.08, r * 0.55, 6).translate(x, base + h + r * 0.42, -y), "#d9a83f");
+}
+/** ISKCON temple and gardens. Layout follows the satellite image; heights and ornament are an artistic impression. */
+function temple() {
+  const p = new Parts(), stone = "#f3e9d6", trim = "#e2cfa9", dark = "#6b5a48", lawn = "#5f8f47", hedge = "#3f6b35", pave = "#dccfb8";
+  const slab = (u0: number, v0: number, u1: number, v1: number, h0: number, h1: number, c: string) => p.add(boxOf([u0, v0, u1, v1], h0, h1), c);
+  slab(-67, -22, 67, 103, -0.28, 0.05, pave);
+  // gardens either side of the processional path
+  for (const [u0, v0, u1, v1] of [[-58, 72, -13, 95], [-58, 46, -13, 69], [-58, 29, -13, 43], [13.5, 51, 58, 74], [13.5, 32, 58, 48]]) {
+    slab(u0, v0, u1, v1, 0, 0.25, lawn);
+    for (const [a, b, c, d] of [[u0, v0, u1, v0 + 1], [u0, v1 - 1, u1, v1], [u0, v0, u0 + 1, v1], [u1 - 1, v0, u1, v1]]) slab(a, b, c, d, 0, 1.1, hedge);
+    for (let u = u0 + 5; u < u1 - 3; u += 8) tree(p, u, v1 - 0.6, 1.1, 0.2, 1);
+  }
+  slab(-6.2, 28, 6.4, 101, 0.05, 0.4, "#efe4cf"); for (let v = 31; v < 100; v += 4) slab(-5, v, 5.2, v + 0.6, 0.4, 0.45, "#c9ae7c");
+  slab(14, 78, 61, 102, 0.05, 0.6, trim); slab(19, 81, 56, 97, 0.6, 0.9, "#cdb98f"); slab(22, 83.5, 52, 94.5, 0.9, 1.0, "#4aa3bf");
+  slab(-10, 99, 10, 102, 0, 1.2, trim); for (const u of [-8, 8]) { slab(u - 1.3, 99, u + 1.3, 102, 0, 9, stone); spire(p, u, 100.5, 9, 1.5, 3.4, stone); } slab(-9.3, 99.5, 9.3, 101.5, 7, 9, trim);
+  // main hall, raised sanctum and the two residential wings
+  slab(-43.5, -21.5, 43.5, 18.5, 0, 1.6, trim); slab(-42, -20, 42, 17, 1.6, 15, stone); slab(-43, -21, 43, 18, 14.4, 15.4, trim); slab(-43, -21, 43, 18, 8, 8.5, trim);
+  slab(-15, -19, 13, 17.4, 15, 21, stone); slab(-15.8, -19.8, 13.8, 18, 20.4, 21.3, trim);
+  slab(-9, 17, 8.5, 30, 0, 1.4, trim); slab(-9, 17, 8.5, 29, 9.5, 11, trim); for (const u of [-8, -2.8, 2.4, 7.6]) for (const v of [28, 22]) p.add(cyl(0.6, 8.3, u, 5.5, -v, 10), stone);
+  for (const [u0, v0, u1, v1] of [[-64, -20, -47, 13], [46, -14, 66, 20.5]]) { slab(u0, v0, u1, v1, 0, 14, stone); slab(u0 - 0.6, v0 - 0.6, u1 + 0.6, v1 + 0.6, 13.6, 14.5, trim); for (let v = v0 + 3; v < v1 - 2; v += 4.6) for (const h of [2.2, 6, 9.8]) for (const u of [u0, u1]) p.add(box(0.2, 2.2, 1.7, u, h + 1.1, -v), dark); }
+  // arched bays around the hall
+  const arch = (w: number, h: number) => { const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(-w / 2, h - w / 2); s.absarc(0, h - w / 2, w / 2, Math.PI, 0, true); s.lineTo(w / 2, 0); return new THREE.ShapeGeometry(s, 5); };
+  for (const [h, base] of [[5.6, 2], [4.6, 9.2]]) {
+    for (let u = -38; u <= 38; u += 5.8) { if (Math.abs(u) > 9) p.add(arch(3, h).rotateY(Math.PI).translate(u, base, -17.06), dark); p.add(arch(3, h).translate(u, base, 20.06), dark); }
+    for (let v = -15.5; v <= 13; v += 5.8) { p.add(arch(3, h).rotateY(Math.PI / 2).translate(42.06, base, -v), dark); p.add(arch(3, h).rotateY(-Math.PI / 2).translate(-42.06, base, -v), dark); }
+  }
+  // spires over the sanctum, small domes around the roof
+  spire(p, -1, -10, 21.3, 5.2, 19, stone); spire(p, -9.6, -10, 21.3, 3.7, 13, stone); spire(p, 7.6, -10, 21.3, 3.7, 13, stone); spire(p, -1, 5, 21.3, 3.4, 8.5, stone);
+  for (const [u, v] of [[-38, 5], [-38, -3], [-38, -11], [-30, 11.5], [-30, -17], [36, 14], [36, 1], [36, -7], [28, -14.5], [-55, -4], [56, 3]]) { const b = Math.abs(u) > 44 ? 14.5 : 15.4; slab(u - 1.7, v - 1.7, u + 1.7, v + 1.7, b, b + 2.4, trim); spire(p, u, v, b + 2.4, 1.8, 3.4, stone); }
+  return p.build();
+}
+/** Layered conifer used on the golf course. */
+function pine(c: string) {
+  const p = new Parts().add(cyl(0.35, 3, 0, 1.5, 0, 6), "#6a4e38");
+  [[2.9, 5, 4], [2.3, 4.4, 6.8], [1.6, 4, 9.4]].forEach(([r, h, y], i) => p.add(new THREE.ConeGeometry(r, h, 8).rotateY(i).translate(0, y, 0), c));
+  return p.build();
+}
+
+/** Splits a line into 14 m dashes with 9 m gaps, following its bends. */
+function dashes(r: Ring) {
+  const out: Ring[] = []; let on = true, left = 14, cur: Ring = [r[0]];
+  for (let i = 0; i + 1 < r.length; i++) {
+    let [x, y] = r[i]; const [u, v] = r[i + 1]; let L = Math.hypot(u - x, v - y);
+    while (L > left) { const t = left / L; x += (u - x) * t; y += (v - y) * t; L -= left; if (on) { cur.push([x, y]); out.push(cur); } on = !on; left = on ? 14 : 9; cur = [[x, y]]; }
+    left -= L; if (on) cur.push([u, v]);
+  }
+  if (on && cur.length > 1) out.push(cur);
+  return out;
+}
+
+/** Weathered concrete: warm grey slabs with joints, soft stains and slight tone changes. One tile covers 40 m. */
+function concreteGround() {
+  const N = 512, c = document.createElement("canvas"); c.width = c.height = N;
+  const x = c.getContext("2d")!, slab = N / 8; x.fillStyle = "#b9b3a7"; x.fillRect(0, 0, N, N);
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { const t = hash(i + 1, j + 3); x.fillStyle = t > 0.5 ? `rgba(255,250,238,${(t - 0.5) * 0.3})` : `rgba(70,62,52,${(0.5 - t) * 0.24})`; x.fillRect(i * slab, j * slab, slab, slab); }
+  for (let i = 0; i < 26; i++) { // stains, wrapped so the tile repeats cleanly
+    const u = hash(i, 11) * N, v = hash(i, 23) * N, r = 18 + hash(i, 5) * 60;
+    for (const a of [-N, 0, N]) for (const b of [-N, 0, N]) { const g = x.createRadialGradient(u + a, v + b, 0, u + a, v + b, r); g.addColorStop(0, i % 3 ? "rgba(82,72,58,.13)" : "rgba(255,250,240,.16)"); g.addColorStop(1, "rgba(0,0,0,0)"); x.fillStyle = g; x.fillRect(u + a - r, v + b - r, r * 2, r * 2); }
+  }
+  x.strokeStyle = "rgba(88,80,68,.5)"; x.lineWidth = 1.5; for (let i = 0; i < 8; i++) { x.beginPath(); x.moveTo(i * slab + 0.75, 0); x.lineTo(i * slab + 0.75, N); x.moveTo(0, i * slab + 0.75); x.lineTo(N, i * slab + 0.75); x.stroke(); }
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(1 / 40, 1 / 40); map.anisotropy = 8;
+  return new THREE.MeshLambertMaterial({ map, depthWrite: false });
+}
+/** Lettering painted flat on the ground, reading with north up like the sector plan. */
+function groundText(text: string, width: number) {
+  const c = document.createElement("canvas"); c.width = 1024; c.height = 400;
+  const x = c.getContext("2d")!; x.fillStyle = "#3f2f49"; x.textAlign = "center"; x.textBaseline = "middle"; x.font = `700 380px ${getComputedStyle(document.body).fontFamily}`; x.fillText(text, 512, 215, 1000);
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(width, width * (400 / 1024)).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map, transparent: true, depthWrite: false }));
+  m.renderOrder = -4; m.raycast = () => {};
+  return m;
+}
+
+export function buildSurroundings(d: Data, M: Materials) {
+  const g = new THREE.Group();
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, order = 0, cast = false) => { const m = new THREE.Mesh(geo, mat); m.renderOrder = order; m.castShadow = cast; m.receiveShadow = true; m.raycast = () => {}; g.add(m); return m; };
+
+  // Ground, painted from the bottom up
+  let land = new Tris(); const G = -0.31;
+  const paint = (l: number[][], c: string) => l.forEach((q) => land.fill(pairs(q), G, col(c)));
+  paint(d.open, "#a5a27a"); paint(d.wetland, "#66784f"); paint(d.golf, "#6f9a4c"); paint(d.park, "#7a9f58");
+  add(land.build(), M.flat, -12); land = new Tris();
+  // Proposed parks and zones sit between the ground and today's water and roads
+  const plan = new Tris(), concrete = concreteGround();
+  landmarks.forEach((l) => { if (l.proposed && l.ring) plan.fill(pairs(l.ring), G, col(l.kind === "Park" ? "#8fb968" : "#b9a5bd")); });
+  d.concrete.forEach((q) => add(flat([pairs(q)], G), concrete, -11)); // C+R plots
+  d.walks.forEach((q) => plan.fill(pairs(q), G, col("#d8d2bd")));
+  PARK_GROUND.forEach(([k, c]) => (d.centralPark[k] as number[][]).forEach((q) => plan.fill(pairs(q), G, col(c))));
+  add(plan.build(), M.flat, -11);
+  paint(d.sand, "#e0d2a6"); 
+  // Kharghar river in monsoon flow: banks first, then water, so it runs cleanly into mapped ponds. Roads are painted later and cross over it.
+  d.river.forEach((q) => land.strip(pairs(q, 1), q[0] + 5, G, col("#7d8a58"))); paint(d.water, "#4f8ea6"); d.river.forEach((q) => land.strip(pairs(q, 1), q[0], G, col("#4f8ea6")));
+  d.centralPark.trails.forEach((q) => land.strip(pairs(q), 4.6, G, col("#c2a185")));
+  d.paths.forEach((q) => land.strip(pairs(q), 3, G, col("#cfc5ad"), false));
+  const edge = col("#b8b1a2"), tar = col("#55575a"), main = col("#4c4e51"), dash = col("#d2cdbf");
+  d.roads.forEach((q) => land.strip(pairs(q, 1), q[0] + 3.4, G, edge));
+  d.roads.forEach((q) => land.strip(pairs(q, 1), q[0], G, q[0] > 8 ? main : tar));
+  d.roads.filter((q) => q[0] > 8 && q[0] < 14).forEach((q) => land.strip(pairs(q, 1), 0.35, G, dash, false));
+  add(land.build(), M.flat, -10);
+
+  // Hills from open terrain data
+  const { x0, y0, step, rows } = d.hills, hill = new Tris(), low = col("#87935f"), high = col("#5f7a45"), dry = col("#9a835c");
+  const at = (i: number, j: number) => rows[j]?.[i] ?? 0;
+  const inside = (p: Grid, x: number, y: number) => x >= p.x0 && y >= p.y0 && x < p.x0 + p.step * (p.rows[0].length - 1) && y < p.y0 + p.step * (p.rows.length - 1);
+  /** Height of the drawn triangle under a point, so whatever is laid on the ground sits on it. */
+  const height = (x: number, y: number) => {
+    const p = d.patches.find((q) => inside(q, x, y)) ?? d.hills, u = (x - p.x0) / p.step, v = (y - p.y0) / p.step, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, z = (m: number, n: number) => p.rows[n]?.[m] ?? 0;
+    const h0 = z(i, j), h1 = z(i + 1, j), h2 = z(i + 1, j + 1), h3 = z(i, j + 1);
+    return a >= b ? h0 + (h1 - h0) * a + (h2 - h1) * b : h0 + (h2 - h3) * a + (h3 - h0) * b;
+  };
+  for (let j = 0; j + 1 < rows.length; j++) for (let i = 0; i + 1 < rows[0].length; i++) {
+    const q = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]]; if (q.every(([a, b]) => at(a, b) < 3) || d.patches.some((p) => inside(p, x0 + (i + 0.5) * step, y0 + (j + 0.5) * step))) continue;
+    for (const k of [0, 1, 2, 0, 2, 3]) { const [a, b] = q[k], h = at(a, b), n = hash(a, b); hill.v(x0 + a * step, h - 0.4, y0 + b * step, (n > 0.72 ? dry : low).clone().lerp(high, Math.min(1, h / 130) * (0.55 + n * 0.45))); }
+  }
+  // Fine ground at the waterfalls: bare basalt where it is steep, monsoon green elsewhere
+  const moss = col("#6f8f4a"), lush = col("#4f7540"), rock = [col("#4b4548"), col("#565053"), col("#413c40")], rust = col("#6a4a42");
+  for (const p of d.patches) for (let j = 0; j + 1 < p.rows.length; j++) for (let i = 0; i + 1 < p.rows[0].length; i++) {
+    const q = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]], h = q.map(([a, b]) => p.rows[b][a]), n = hash(i, j); if (h.every((e) => e < 1)) continue;
+    const steep = (Math.max(...h) - Math.min(...h)) / p.step, mid = (h[0] + h[2]) / 2, green = moss.clone().lerp(lush, Math.min(1, mid / 150) * 0.8 + n * 0.14);
+    const face = mid > 58 && mid < 74 && n > 0.55 ? rust : rock[Math.floor(mid / 9 + n * 1.4) % 3], c = green.lerp(face, THREE.MathUtils.smoothstep(steep, 1.05, 1.7));
+    for (const k of [0, 1, 2, 0, 2, 3]) hill.v(p.x0 + q[k][0] * p.step, h[k] - 0.4, p.y0 + q[k][1] * p.step, c);
+  }
+  add(hill.build(), M.roof);
+
+  // Falls and streams follow the ground in short steps. The falls are drawn a little wider than life so they read from a distance.
+  const wet = new Tris(), white = ["#ffffff", "#e6f1f5", "#f6fbfd", "#d5e7ee"].map(col), brook = ["#b4d3dc", "#c6dfe6", "#a6c9d4"].map(col);
+  const raised = (x: number, y: number) => d.patches.some((p) => inside(p, x, y)) || [0, 1, 2, 3].some((k) => at(Math.floor((x - x0) / step) + (k & 1), Math.floor((y - y0) / step) + (k >> 1)) >= 3);
+  const lay = (q: number[], strands: number, pal: THREE.Color[], up: number, len: number) => {
+    const r = pairs(q, 1), w = q[0];
+    for (let i = 0; i + 1 < r.length; i++) {
+      const [a, b] = [r[i], r[i + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, n = Math.max(1, Math.ceil(L / len)), nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L;
+      const pt = (t: number, s: number): [number, number, number] => { const o = (s / strands - 0.5) * w, x = a[0] + (b[0] - a[0]) * t + nx * o, y = a[1] + (b[1] - a[1]) * t + ny * o; return [x, height(x, y) + up, y]; };
+      for (let m = 0; m < n; m++) for (let s = 0; s < strands; s++) {
+        const f = (m + 0.5) / n; if (!raised(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f)) continue; // level ground is painted instead
+        const c = pal[Math.floor(hash(s + i, m + i * 7) * pal.length)], A = pt(m / n, s), B = pt((m + 1) / n, s), C = pt((m + 1) / n, s + 1), D = pt(m / n, s + 1);
+        for (const v of [A, B, C, A, C, D]) wet.v(v[0], v[1], v[2], c);
+      }
+    }
+  };
+  d.river.forEach((q) => lay(q, 2, ["#4f8ea6", "#5998af", "#64a1b7"].map(col), 0.7, 6));
+  d.streams.forEach((q) => lay(q, 2, brook, 0.7, 6));
+  for (const q of d.falls) { // walk down the cliff by height and find the rock face at each step
+    const pts: number[][] = []; for (let i = 1; i + 2 < q.length; i += 3) pts.push(q.slice(i, i + 3));
+    const face = (y: number, h: number) => { let x = q[0]; while (x < q[0] + 90 && height(x + 0.5, y) > h) x += 0.5; return x + 1.8; };
+    const S = 6, row = (y: number, h: number, w: number) => Array.from({ length: S + 1 }, (_, s) => { const Y = y + (s / S - 0.5) * w; return [face(Y, h), h, Y]; });
+    let last = row(pts[0][0], pts[0][1], pts[0][2]);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [a, b] = [pts[i], pts[i + 1]], n = Math.max(2, Math.ceil(Math.hypot(a[0] - b[0], a[1] - b[1]) / 2));
+      for (let m = 1; m <= n; m++) {
+        const t = m / n, next = row(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
+        for (let s = 0; s < S; s++) for (const v of [last[s], next[s], next[s + 1], last[s], next[s + 1], last[s + 1]]) wet.v(v[0], v[1], v[2], white[Math.floor(hash(s, (m >> 3) + i * 5) * 4)]);
+        last = next;
+      }
+    }
+  }
+  add(wet.build(), M.roof);
+
+  // Buildings: walls share one window texture, 13 m per repeat
+  const near = { w: new Tris(), r: new Tris() }, far = { w: new Tris(), r: new Tris() };
+  d.buildings.forEach((q, n) => {
+    const h = q[0], r = pairs(q, 2), t = r.some(([x, y]) => Math.hypot(x, y) < 110) ? near : far, c = q[1] ? SCHOOL : WALLS[(hash(n, 3) * WALLS.length) | 0], base = height(r[0][0], r[0][1]) - 0.3;
+    let s = hash(n, 1) * 13;
+    r.forEach(([x, y], i) => {
+      const [u, v] = r[(i + 1) % r.length], e = s + Math.hypot(u - x, v - y), T = base + h, a = 0, b = h; // canvas textures repeat by metre through the material
+      t.w.v(x, base, y, c, s, a); t.w.v(u, base, v, c, e, a); t.w.v(u, T, v, c, e, b); t.w.v(x, base, y, c, s, a); t.w.v(u, T, v, c, e, b); t.w.v(x, T, y, c, s, b); s = e;
+    });
+    t.r.fill(r, base + h, ROOF.clone().lerp(c, 0.45));
+  });
+  for (const [t, cast] of [[near, true], [far, false]] as const) { add(t.w.build(), M.city, 0, cast); add(t.r.build(), M.roof, 0, cast); }
+
+  // Elevated metro line and its stations
+  const metro = new Parts(), deck = new Tris(), beam = col("#c9c5bb"), under = col("#a7a39a");
+  d.rail.forEach((q) => {
+    const r = pairs(q); deck.strip(r, 5.2, 11, beam, false);
+    let left = 6;
+    for (let i = 0; i + 1 < r.length; i++) {
+      const [a, b] = [r[i], r[i + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = (-(b[1] - a[1]) / L) * 2.6, ny = ((b[0] - a[0]) / L) * 2.6;
+      for (const s of [1, -1]) { const [p, o] = s > 0 ? [b, a] : [a, b], X = nx * s, Y = ny * s; [[p, 9.2], [o, 9.2], [o, 12], [p, 9.2], [o, 12], [p, 12]].forEach(([z, h]) => deck.v((z as number[])[0] + X, h as number, (z as number[])[1] + Y, under)); }
+      for (; left < L; left += 28) { const x = a[0] + ((b[0] - a[0]) * left) / L, y = a[1] + ((b[1] - a[1]) * left) / L; if (Math.hypot(x, y) < 2000) metro.add(new THREE.CylinderGeometry(0.9, 0.9, 9.5, 6).translate(x, 4.5, -y), "#b5b1a7"); }
+      left -= L;
+    }
+  });
+  d.stations.forEach((q) => { const r = pairs(q), wall = col("#d5dadb"), roof = col("#7f9ea8"); r.forEach(([x, y], i) => { const [u, v] = r[(i + 1) % r.length]; [[x, y, 6], [u, v, 6], [u, v, 19], [x, y, 6], [u, v, 19], [x, y, 19]].forEach(([X, Y, h]) => deck.v(X, h, Y, wall)); }); deck.fill(r, 19, roof); });
+  add(deck.build(), M.roof); if (!metro.empty) add(metro.build(), M.roof);
+
+  // Trees
+  const O = new THREE.Object3D(), close = d.trees.filter(([x, y]) => Math.hypot(x, y) < 330), rest = d.trees.filter(([x, y]) => Math.hypot(x, y) >= 330);
+  const plant = (geo: THREE.BufferGeometry, l: [number, number][], base: number) => { const m = new THREE.InstancedMesh(geo, M.crown, l.length); l.forEach(([x, y], i) => { O.position.set(x, height(x, y) - 0.3, -y); O.rotation.y = i * 1.7; O.scale.setScalar(base + hash(i, 9) * 0.6); O.updateMatrix(); m.setMatrixAt(i, O.matrix); }); m.castShadow = base < 1.2; m.raycast = () => {}; g.add(m); };
+  [0, 1, 2].forEach((k) => { const t = new Parts(); tree(t, 0, 0, 2.6 + k * 0.4, 0, k); plant(t.build(), close.filter((_, i) => i % 3 === k), 0.8); });
+  ["#47703a", "#5a8443"].forEach((c, k) => plant(new Parts().add(new THREE.IcosahedronGeometry(3.4, 0).translate(0, 4, 0), c).build(), rest.filter((_, i) => i % 2 === k), 1.2));
+
+  ["#3f6b38", "#547f40"].forEach((c, k) => plant(new Parts().add(new THREE.IcosahedronGeometry(3.4, 0).translate(0, 2.6, 0), c).build(), d.bush.filter((_, i) => i % 2 === k), 1.21));
+  ["#2f5a37", "#3b6b3f"].forEach((c, k) => plant(pine(c), d.pines.filter((_, i) => i % 2 === k), 1.21));
+  g.add(fuelStation(M.roof)); g.add(parkPlanting(d.centralPark, M.crown)); add(parkStructures(d.centralPark), M.roof).position.y = -0.3;
+  const amph = add(amphitheatre(), M.roof, 0, true); amph.position.set(d.amph[0], -0.3, -d.amph[1]); amph.rotation.y = d.amph[2];
+  const iskcon = add(temple(), M.roof); iskcon.position.set(d.temple[0], -0.3, -d.temple[1]); iskcon.rotation.y = d.temple[2];
+
+  // Proposed park corner beside the metro station: tiered seating, stage and round plaza, laid out from the sector plan
+  const park = new Parts(), hedge = "#4c7a3b", stoneP = "#e6dcc6";
+  d.corner.tiers.forEach((q, i) => { const r = pairs(q), h = 1.9 - i * 0.6; park.add(extrude([r], -0.3, h - 0.12), i % 2 ? "#d9cdb3" : stoneP).add(extrude([r], h - 0.12, h), "#86a862"); });
+  park.add(extrude([pairs(d.corner.stage)], -0.3, 0.55), "#efe6d3");
+  const [rx, ry] = d.corner.round, band = (a: number, b: number, h: number, c: string) => { const s = new THREE.Shape().absarc(0, 0, b, 0, Math.PI * 2, false); s.holes.push(new THREE.Path().absarc(0, 0, a, 0, Math.PI * 2, true)); park.add(new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 40 }).rotateX(-Math.PI / 2).translate(rx, -0.3, -ry), c); };
+  band(8.4, 9.6, 1.1, stoneP); band(16.6, 18.8, 1.1, hedge); park.add(new THREE.CylinderGeometry(8.4, 8.4, 0.9, 40).translate(rx, 0.15, -ry), "#7da356"); tree(park, rx, ry, 5.5, 0.5, 1);
+  add(park.build(), M.roof);
+
+  // Outlines that mark the named places
+  const mark = new Tris(), gold = col("#e8b84f");
+  landmarks.forEach((l) => { for (const q of [l.ring, l.more]) if (q) { const r = pairs(q), loop = [...r, r[0]]; if (l.proposed) dashes(loop).forEach((s) => mark.strip(s, 4, G, gold, false)); else mark.strip(loop, l.dist > 900 ? 9 : 4, G, gold); } });
+  landmarks.forEach((l) => { if (l.kind === "Zone") { const t = groundText("DRC", 190); t.position.set(l.at[0], -0.28, -l.at[1]); g.add(t); } });
+  add(mark.build(), M.flat, -5);
+  return { group: g, height };
+}
