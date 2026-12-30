@@ -16,6 +16,9 @@ export function Footer() {
         <p className="mt-3 max-w-[95ch]">{site.disclaimer}</p>
         <p className="mt-3">Architect: {site.architect}. RCC consultant: {site.structural}.</p>
       </div>
+      <div className="wrap border-t border-emerald-800 py-6 text-sm leading-relaxed">
+        <p>© 2026 Copyright <a className="link" href="https://laxmiuniversal.com/index.php" target="_blank" rel="noopener">Laxmi Group</a> All rights reserved - Designed &amp; Developed By <a className="link" href="https://codeclimb.in" target="_blank" rel="noopener">CodeClimb</a></p>
+      </div>
     </footer>
   );
 }
