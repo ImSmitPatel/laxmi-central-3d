@@ -8,6 +8,7 @@ export const site = {
   phoneHref: "tel:+918080508383",
   whatsapp: "918080508383",
   address: ["Plot No. 265, 266, 267, Sector 19", "Kharghar, Navi Mumbai – 410210"],
+  mapUrl: "https://maps.app.goo.gl/a4AJp2NvgLnUiyFdA",
   rera: "PM1270002603014",
   reraUrl: "https://maharera.maharashtra.gov.in/",
   architect: "VASTOSPATI Design Group",
