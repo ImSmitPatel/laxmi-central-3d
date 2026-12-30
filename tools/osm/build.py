@@ -344,10 +344,16 @@ YARD = box(-960, 660, -735, 990) # north of Central Park Road: temporary sheds f
 stale = [i for i, q in enumerate(B) if YARD.contains(flatpoly(q[2:]).centroid)]; assert len(stale) == 8, stale
 bare = [r for r in open_ if YARD.buffer(20).contains(flatpoly(r))]; assert len(bare) == 1; open_.remove(bare[0]); park.append(bare[0])
 sow = np.random.default_rng(23); lot = flatpoly(bare[0]).buffer(-8); trees += [[round(x), round(y)] for x, y in zip(sow.uniform(-859, -745, 26), sow.uniform(647, 985, 26)) if lot.contains(Point(x, y))]
+EAST = box(1050, -1720, 1900, -820) # block across the creek, left without buildings at the client's request
+across = [i for i, q in enumerate(B) if EAST.contains(flatpoly(q[2:]).centroid)]; print('across the creek:', len(across), 'buildings left out')
 slots = sorted(stale + [i for i, q in enumerate(B) if campus.contains(flatpoly(q[2:]).centroid)]); blocks = [[h, 4 if k == 'r' else 5, *ring(flatpoly(q), .1, 10)] for h, k, *q in HO.pop('buildings')]   # ring() turns outlines anticlockwise, so walls face out
 print('hospital:', len(slots), 'mapped buildings and yard sheds make way for', len(blocks)); assert len(slots) <= len(blocks)
 for i, q in zip(slots, blocks): B[i] = q
-B += blocks[len(slots):]; shut = unary_union([flatpoly(q[2:]).buffer(2) for q in blocks] + [flatpoly(q).buffer(1) for q in HO['courts'] + [HO['field'], HO['lawn']]] + [LineString(list(zip(q[::2], q[1::2]))).buffer(4.5) for q in HO['drives']])
+B += blocks[len(slots):]
+for i in sorted(across, reverse=True): # the last building moves into the gap, so the rest keep their colours
+    q = B.pop()
+    if i < len(B): B[i] = q
+shut = unary_union([flatpoly(q[2:]).buffer(2) for q in blocks] + [flatpoly(q).buffer(1) for q in HO['courts'] + [HO['field'], HO['lawn']]] + [LineString(list(zip(q[::2], q[1::2]))).buffer(4.5) for q in HO['drives']])
 trees = [t for t in trees if not campus.contains(Point(t))] + [t for t in HO.pop('trees') if land.buffer(-4).contains(Point(t)) and not shut.contains(Point(t))]
 next(m for m in marks if m['kind'] == 'Hospital')['ring'] = HO['ring']
 bush = [] # hillside greenery around the falls, kept off rock and water
@@ -366,6 +372,9 @@ for _ in range(620): # woodland on the slope above the road
     if drawn(x, y) > 6 and not wetline.contains(Point(x, y)) and hillroad.distance(Point(x, y)) > 14 and not course.buffer(12).contains(Point(x, y)): bush.append([round(x), round(y)])
 bush = [q for q in bush if hillroad.distance(Point(q)) > 15]
 roads = [q for q in roads if not LineString(list(zip(q[1::2], q[2::2]))).within(hillroad.buffer(5))] # drawn with its cut instead
+roads = [q for q in roads if q[0] > 7 or not EAST.contains(LineString(list(zip(q[1::2], q[2::2]))))] # inner lanes of the cleared block
+bank = next(p for p in parts(EAST.difference(wu)) if p.contains(Point(1450, -1350))) # the block's own side of the creek: no trees or ground patches either
+trees = [t for t in trees if not bank.contains(Point(t))]; open_, park = ([r for r in l if not EAST.contains(flatpoly(r))] for l in (open_, park))
 out = dict(source='Map data (c) OpenStreetMap contributors, ODbL. Building heights estimated where the map has none.', hills=dict(x0=GX[0], y0=GY[0], step=STEP, rows=hills), patches=[twin, single, bench], falls=falls, streams=streams, hillway=hillway, hospital=HO, river=river, walks=walks, corner=corner, bush=bush, buildings=B, roads=roads, paths=paths, rail=rail, stations=stations, water=water, wetland=wet, park=park, concrete=concrete, open=open_, golf=golf, sand=sand, trees=trees, pines=pines, schools=SC, centralPark=CP, amph=[AMPH[0], AMPH[1], round(AMPH[2], 4)], temple=[round(TA[0], 1), round(TA[1], 1), round(TANG, 4)])
 json.dump(marks, open(os.path.join(ROOT, 'src/data/landmarks.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
 f = os.path.join(ROOT, 'public/data/surroundings.json'); json.dump(out, open(f, 'w'), separators=(',', ':'))

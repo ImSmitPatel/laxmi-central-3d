@@ -57,6 +57,9 @@ test("surroundings line up with the plot and keep it clear", () => {
   assert.ok(d.concrete.length >= 7 && !d.trees.some((t: number[]) => d.concrete.some((q: number[]) => inside(t[0], t[1], q))), "tree on a concreted C+R plot");
   assert.ok(!d.buildings.some((b: number[]) => Math.hypot(b[2] - d.amph[0], b[3] - d.amph[1]) < 90), "block building left on the amphitheatre");
   assert.ok(!d.buildings.some((b: number[]) => b[2] > -960 && b[2] < -735 && b[3] > 660 && b[3] < 990), "temporary material yard is back");
+  assert.ok(!d.buildings.some((b: number[]) => b[2] > 1050 && b[2] < 1900 && b[3] > -1720 && b[3] < -820), "building in the cleared block across the creek");
+  assert.ok(!d.roads.some((r: number[]) => r[0] <= 7 && r[1] > 1050 && r[1] < 1900 && r[2] > -1720 && r[2] < -820), "inner lane left in the cleared block");
+  assert.ok(!d.trees.some(([x, y]: number[]) => x > 1300 && x < 1900 && y > -1720 && y < -1200) && ![...d.open, ...d.park].some((q: number[]) => q[0] > 1050 && q[0] < 1900 && q[1] > -1720 && q[1] < -820), "tree or ground patch left in the cleared block");
   const turn = (q: number[]) => { let s = 0; for (let i = 0, j = q.length - 2; i < q.length; j = i, i += 2) s += q[j] * q[i + 1] - q[i] * q[j + 1]; return s; };
   assert.deepEqual(d.buildings.filter((b: number[]) => turn(b.slice(2)) <= 0).length, 0, "building drawn inside out");
   const cp = d.centralPark, pond = d.water.at(-1);
