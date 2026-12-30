@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { hash } from "./kit";
 
 export const C = {
-  stone: "#cdbfa9", ledge: "#e2d8c6", chajja: "#d6c9b3", slate: "#3d444b", frame: "#23272b", copper: "#96664a", copperDark: "#6b3f28",
+  stone: "#c3b199", ledge: "#eedfc6", chajja: "#dfcdb0", slate: "#4a5460", frame: "#23272b", copper: "#a97250", copperDark: "#6f452f",
   green: "#2f6b34", sign: "#2f7d46", concrete: "#b9b4aa", paving: "#b5aea2", asphalt: "#4a4c4f", wall: "#f4efe6", wallTop: "#0f3d30", grass: "#6f8f4e",
 } as const;
 
@@ -83,7 +83,7 @@ function create() {
   }, 1.2);
 
   const opaque = std({ vertexColors: true });
-  const glass = std({ color: "#c9d2d6", map: curtain, roughness: 0.12, metalness: 0.45, envMapIntensity: 1.25 });
+  const glass = std({ color: "#e4dcd6", map: curtain, roughness: 0.12, metalness: 0.45, envMapIntensity: 1.25 });
   const lit = glass.clone(); lit.emissive = new THREE.Color("#ffc680"); lit.emissiveMap = curtain; lit.emissiveIntensity = 0;
   return {
     opaque,
@@ -92,7 +92,7 @@ function create() {
     ghost: new THREE.MeshStandardMaterial({ color: "#d9d2c3", transparent: true, opacity: 0.1, depthWrite: false, roughness: 0.6 }),
     rampGhost: std({ vertexColors: true, transparent: true, opacity: 0.26 }), // raised ramp: rooms below stay visible
     clear: new THREE.MeshStandardMaterial({ color: "#a9cfd8", transparent: true, opacity: 0.32, roughness: 0.05, metalness: 0.2, depthWrite: false, side: THREE.DoubleSide }),
-    copper: std({ color: C.copper, roughness: 0.55, metalness: 0.25 }),
+    copper: std({ color: C.copper, roughness: 0.6, metalness: 0.08 }),
     copperBack: std({ color: C.copperDark, roughness: 0.8 }),
     leaves: std({ map: leaves, bumpMap: leaves, bumpScale: 3, roughness: 1 }),
     sign: std({ color: C.sign, roughness: 0.5, emissive: "#3dbb67", emissiveIntensity: 0 }),

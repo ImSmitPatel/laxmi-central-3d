@@ -20,6 +20,12 @@ function towerShell(plan: ResidentialPlan, h: number): G {
   plan.facade.light.forEach((w) => p.add(extrude(w, 0, h - 0.16), C.stone));
   plan.facade.dark.forEach((w) => p.add(extrude(w, 0, h - 0.16), C.slate));
   plan.chajja.forEach((c) => p.add(extrude([c], -BAND, 0), C.chajja));
+  // Full-height strip on both side walls, as in the renders: copper louvres framed in cream over the solid pier behind the corner windows
+  for (const [wall, out] of [[-21.85, -22.6], [22.1, 22.86]]) {
+    const slab = (y0: number, y1: number, d: number): Rect => { const x = wall + (out - wall) * d; return [Math.min(wall, x), y0, Math.max(wall, x), y1]; };
+    p.add(boxOf(slab(10.95, 11.17, 1), 0, h), C.ledge).add(boxOf(slab(12.42, 13.05, 1), 0, h), C.ledge).add(boxOf(slab(11.17, 12.42, 0.78), 0, h), C.copperDark);
+    for (let z = 0.04; z < h - 0.05; z += 0.21) p.add(boxOf(slab(11.17, 12.42, 0.92), z, z + 0.13), C.copper);
+  }
   plan.fins.forEach((r) => p.add(boxOf(r, -BAND, h - BAND), C.chajja));
   plan.windows.forEach((r) => {
     p.add(boxOf(r, 0, SILL), C.slate).add(boxOf(r, HEAD, h - 0.16), C.slate);
@@ -75,6 +81,14 @@ function band(p: Parts, path: Ring, y0: number, y1: number, d0: number, d1: numb
   });
 }
 
+/** Copper crown round the roof line with a cream cap, carrying the building name. Paths follow the edge of the window projections. */
+const CROWN: Ring[] = [[[22.86, 10.95], [22.86, 18.58], [-22.6, 18.58], [-22.6, 10.95]], [[-12.2, -0.4], [-12.2, -2.65], [12.45, -2.65], [12.45, -0.4]]];
+function crown(g: THREE.Group, p: Parts, M: Materials) {
+  CROWN.forEach((path) => {
+    cladding(g, M, path, 0.12, 2, false, false);
+    band(p, path, 0, 2, -0.2, -0.03, C.stone); band(p, path, 2, 2.24, -0.24, 0.36, C.ledge); band(p, path, -0.14, 0.12, -1.5, 0.36, C.ledge);
+  });
+}
 function groundLevel(M: Materials, h: number) {
   const g = new THREE.Group(), p = new Parts(), glass: G[] = [], P = plans.ground;
   const ne = outline.filter(([x]) => x > 15), start = ne.reduce((k, q, i) => (q[1] < ne[k][1] || (q[1] === ne[k][1] && q[0] < ne[k][0]) ? i : k), 0);
@@ -147,7 +161,7 @@ export function buildExterior(M: Materials): Exterior {
     if (l.category === "ground") g = groundLevel(M, l.height);
     else if (l.category === "parking") {
       cladding(g, M, outline, l.index === 1 ? 0.25 : 0, l.height, true, l.index === 1);
-      if (l.index <= 2) add(g, new Parts().add(extrude([slabRing], -0.2, 0.25), C.ledge).build(), M.opaque);
+      if (l.index <= 2) add(g, new Parts().add(extrude([slabRing], -0.2, 0.25), C.ledge).add(ribbon(offset(outline, 0.435), 0, 0.055, true), C.slate).build(), M.opaque);
       if (l.index === 2) for (const s of [1, -1]) { const t = sign(M, 1.85, 0.22); t.position.set(0, 1.95, s * 18.25); if (s < 0) t.rotation.y = Math.PI; g.add(t); }
     } else if (l.category === "amenity") {
       amenityDeck(3.5).forEach((x) => add(g, x.geometry, M[x.material] as THREE.Material, x.cast));
@@ -159,8 +173,9 @@ export function buildExterior(M: Materials): Exterior {
       terraceFloor().forEach((x) => add(g, x.geometry, M[x.material] as THREE.Material));
       const p = new Parts();
       plans.typical.chajja.forEach((c) => p.add(extrude([c], -BAND, 0), C.chajja)); // closing projection above the 25th floor
+      crown(g, p, M);
       add(g, p.build(), M.opaque);
-      for (const [z, r] of [[-(16.62), Math.PI], [0.42, 0]]) { const t = sign(M, 0.72, 0.1); t.position.set(0, 0.24, z); t.rotation.y = r; g.add(t); }
+      for (const [z, r] of [[-18.84, Math.PI], [2.91, 0]]) { const t = sign(M, 1.15, 0.12); t.position.set(0, 0.5, z); t.rotation.y = r; g.add(t); }
     } else {
       const plan = l.category === "refuge" ? plans.refuge : plans.typical, w = panes(plan, l.index);
       add(g, shell[l.category], M.opaque); add(g, w.lit, M.lit, false); add(g, w.dark, M.glass, false);
