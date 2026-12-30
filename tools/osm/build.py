@@ -135,11 +135,12 @@ def ring(p, tol, k=1):
     if not p.exterior.is_ccw: c.reverse()
     return [round(v * k) / k if k > 1 else round(v) for q in c for v in q]
 
+SC = json.load(open(os.path.join(os.path.dirname(__file__), 'schools.json'))); SC.pop('about')   # school grounds
 landmarks = [ # screenshot pins; polygon and building emphasis come from the matching map feature
     ('Central Park', 'Park', T(73.06683, 19.05519), 'Central Park'), *[(f'Central Park, Sector {n}', 'Park', None, f'@park{n}') for n in (24, 25)], *[(f'Residential and commercial zone, Sector {n}', 'Zone', None, f'@drc{n}') for n in (24, 25)], ('Kharghar Valley Golf Course', 'Golf', T(73.06552, 19.05632), 'Kharghar Valley Golf Course'),
     ('ISKCON Temple', 'Temple', temple_xy(0, 0), '@iskcon'),
     ('Pandavkada Waterfalls', 'Waterfall', (-3035, 885), None), ('Driving Range Waterfall', 'Waterfall', (S0, -157), None), ('BD Somani International School', 'School', T(73.07789, 19.05700), None),
-    ('Ramsheth Thakur Public School', 'School', T(73.07652, 19.05187), 'Ramsheth Thakur Public School'), ('CIDCO Park, Sector 20', 'Park', T(73.07329, 19.04981), 'CIDCO Park'),
+    ('Ramsheth Thakur Public School', 'School', T(73.07652, 19.05187), 'Ramsheth Thakur Public School'), ('Vishwajyot International School', 'School', tuple(SC['yard'][:2]), '@vishwajyot'),
     ('Sector 19 Playground', 'Park', T(73.07680, 19.05037), '@playground'), ('Children’s Park, Sector 19', 'Park', T(73.07655, 19.04838), '@children'),
     ('Sanjivani International School', 'School', T(73.08097, 19.04807), 'Sanjivani International School'), ('Bharat Petroleum CNG Station', 'Fuel', (-4, 54), None), ('Central Park metro station', 'Metro', T(73.07600, 19.05361), None)]
 named = {}
@@ -160,6 +161,7 @@ for k in ('park24', 'park25', 'drc24', 'drc25'):
     named['@' + k] = max(parts(sheet[k][0].difference(kerbs)), key=lambda q: q.area); print(k, 'proposed,', round(named['@' + k].area / 1e4, 1), 'ha, kept', round(named['@' + k].area / sheet[k][0].area, 2))
 streets = unary_union([LineString(line(e)) for e in els if tag(e, 'highway') and e['type'] == 'way' and len(e['geometry']) > 1 and tag(e, 'highway') not in ('footway', 'path')])
 c = Point(T(73.07680, 19.05037)); named['@playground'] = next(p for p in polygonize(streets) if p.contains(c)).buffer(-6.5, join_style='mitre')
+named['@vishwajyot'] = next(p for p in polygonize(streets) if p.contains(Point(-605, 40))).buffer(-6.5, join_style='mitre'); print('Vishwajyot block', round(named['@vishwajyot'].area))
 assert 9000 < named['@playground'].area < 14000, named['@playground'].area
 marks = []
 for n, k, pos, src in landmarks:
@@ -178,11 +180,19 @@ for e in els:
         if p.intersects(named['@park25']): continue   # temporary structures on the proposed park, per the client
         if p.centroid.distance(Point(AMPH[:2])) < 90: amph.append(p); continue   # mapped as solid buildings; replaced by the amphitheatre model
         if p.contains(Point(-373, 149)): gone.append('metro'); continue   # beside the metro station; removed at the client's request
+        if p.area > 2000 and p.contains(Point(SC['yard'][0] - 20, SC['yard'][1] - 20)): SC['quad'] = ring(p, .4, 10); gone.append('school')   # drawn with its round courtyard; still listed so trees and roads avoid it
         if tag(e, 'name') == 'Bharat Petroleum' and p.distance(plot) < 80: gone.append('pump'); continue   # drawn as a model, src/three/fuelStation.ts
         if p.intersects(course.buffer(5)) or p.buffer(-2).intersects(temple_built): continue
         blds.append((e, p))
+BG = json.load(open(os.path.join(os.path.dirname(__file__), 'bungalows.json')))   # rows of 2 to 3 storey houses marked by the client
+poly2 = lambda r: Polygon(list(zip(r[::2], r[1::2])))
+strips = [poly2(r) for r in BG['strips']]
+for q in BG['houses']:
+    p = poly2(q['ring'])
+    if not any(p.intersects(o) and p.intersection(o).area > 4 for _, o in blds): blds.append(({'type': 'traced', 'id': 0, 'tags': {}, 'red': q['red']}, p))
+    else: print('traced house overlaps a mapped one', q['ring'][:2])
 print('buildings touching the river', [(e['id'], round(p.area), round(p.centroid.x), round(p.centroid.y), round(p.intersection(flow).area)) for e, p in blds if p.intersects(flow)], 'nearest to plot', round(flow.distance(plot)), 'm; lengths', [round(LineString(list(zip(q[1::2], q[2::2]))).length) for q in river])
-tree = STRtree([p for _, p in blds])
+tree = STRtree([p for e, p in blds if e["type"] != "traced"])
 for i, (e, p) in enumerate(blds):
     c = p.representative_point(); a = p.area; r = (abs(math.sin(c.x * 12.9898 + c.y * 78.233)) * 43758.5453) % 1
     near = len(tree.query(c.buffer(35)))
@@ -198,7 +208,11 @@ for i, (e, p) in enumerate(blds):
     elif a < 700: h = 20 + r * 20
     elif a < 1600: h = 24 + r * 24
     else: h = 13
-    B.append([round(h), 1 if school else 0, *ring(p, 0.4 if c.distance(plot) < 500 else 1.2, 10 if c.distance(plot) < 500 else 1)])
+    low = e['type'] == 'traced' or any(p.intersection(s).area > .05 * a for s in strips)
+    if low: h = 7 if a < 70 or r < .35 else 10   # two floors, or three with the top one set back
+    red = e.get('red') or low and any(math.dist(q, (p.centroid.x, p.centroid.y)) < 4 for q in BG['red'])
+    if 'quad' in SC and SC['quad'] == ring(p, .4, 10): continue
+    B.append([round(h), (3 if red else 2) if low else 1 if school else 0, *ring(p, 0.4 if c.distance(plot) < 500 else 1.2, 10 if c.distance(plot) < 500 else 1)])
 bd = next(m for m in marks if m['name'].startswith('BD Somani')); q = Point(bd['at'][:2])
 j = min(range(len(B)), key=lambda i: Polygon(list(zip(B[i][2::2], B[i][3::2]))).distance(q)); print('BD Somani building at', round(Polygon(list(zip(B[j][2::2], B[j][3::2]))).distance(q)), 'm'); B[j][1] = 1
 
@@ -268,7 +282,7 @@ for q in CORNER['lines']: # avenue planting along the corner's walks
             if fine.buffer(-4).contains(Point(x, y)) and ok(x, y) and all(math.hypot(x - u, y - v) > 7 for u, v in trees): trees.append([round(x), round(y)])
 # Sector 23, from the sector plan: concreted C+R (commercial + residential) plots, and the part of Central Park between them
 tarmac = unary_union(rl); plots = unary_union([shape([q]) for q in S23['cr']]).difference(tarmac)
-assert len(amph) == 4 and sorted(gone) == ['metro', 'pump'], (len(amph), gone)
+assert len(amph) == 4 and sorted(gone) == ['metro', 'pump', 'school'], (len(amph), gone)
 strip = max(parts(shape(S23['part']).buffer(7).difference(tarmac).difference(plots.buffer(1.5)).difference(temple_land)), key=lambda q: q.area)
 concrete = [ring(r, .4, 2) for c in parts(plots) for r in solid(c) if r.area > 60]; park.append(ring(strip, .5))
 next(m for m in marks if m['id'] == 'central-park')['more'] = ring(strip, .5)
@@ -283,6 +297,10 @@ keep = cpark.buffer(12).difference(unary_union([tarmac, pond.buffer(2), flow.buf
 from shapely.prepared import prep
 ready = prep(keep); CP['trees'], CP['scrub'] = [[t for t in CP[k] if ready.contains(Point(t))] for k in ('trees', 'scrub')]; CP['trails'] = trails
 print('Central Park: trees', len(CP['trees']), 'scrub', len(CP['scrub']), 'walks', len(trails))
+# School grounds: courts and pitches stay clear, trees stand where the photo shows them
+poly3 = lambda r: Polygon(list(zip(r[::2], r[1::2]))).buffer(0); SC['courts'] = [ring(poly(next(e for e in els if e['id'] == n)), .1, 10) for n in (342022606, 342022607, 342022612)]
+yards = unary_union([poly3(SC[k]) for k in ('turf', 'sand', 'apron')] + [poly3(q).buffer(1) for q in SC['courts']]); solidb = unary_union([p for _, p in blds if p.distance(yards) < 150]).buffer(1.5)
+trees = [t for t in trees if not yards.buffer(3).contains(Point(t)) and not named['@vishwajyot'].contains(Point(t))] + [t for t in SC.pop('trees') if not yards.buffer(.5).union(solidb).union(tarmac).contains(Point(t))]
 bush = [] # hillside greenery around the falls, kept off rock and water
 wetline = unary_union([LineString(list(zip(q[1::2], q[2::2]))).buffer(14) for q in streams + river] + [box(q[0], min(q[1::3]) - 12, q[0] + 60, max(q[1::3]) + 12) for q in falls])
 for p, n in ((twin, 520), (single, 480)):
@@ -294,7 +312,7 @@ spread = 0
 while spread < 900: # thinner cover over the other hills, so the falls do not sit in an isolated patch of green
     x, y = rng.uniform(-4000, -2300), rng.uniform(-2400, 2400)
     if ground(x, y) > 14 and not any(p['x0'] <= x <= p['x0'] + FINE * (len(p['rows'][0]) - 1) and p['y0'] <= y <= p['y0'] + FINE * (len(p['rows']) - 1) for p in (twin, single)) and not course.buffer(20).contains(Point(x, y)): bush.append([round(x), round(y)]); spread += 1
-out = dict(source='Map data (c) OpenStreetMap contributors, ODbL. Building heights estimated where the map has none.', hills=dict(x0=GX[0], y0=GY[0], step=STEP, rows=hills), patches=[twin, single], falls=falls, streams=streams, river=river, walks=walks, corner=corner, bush=bush, buildings=B, roads=roads, paths=paths, rail=rail, stations=stations, water=water, wetland=wet, park=park, concrete=concrete, open=open_, golf=golf, sand=sand, trees=trees, pines=pines, centralPark=CP, amph=[AMPH[0], AMPH[1], round(AMPH[2], 4)], temple=[round(TA[0], 1), round(TA[1], 1), round(TANG, 4)])
+out = dict(source='Map data (c) OpenStreetMap contributors, ODbL. Building heights estimated where the map has none.', hills=dict(x0=GX[0], y0=GY[0], step=STEP, rows=hills), patches=[twin, single], falls=falls, streams=streams, river=river, walks=walks, corner=corner, bush=bush, buildings=B, roads=roads, paths=paths, rail=rail, stations=stations, water=water, wetland=wet, park=park, concrete=concrete, open=open_, golf=golf, sand=sand, trees=trees, pines=pines, schools=SC, centralPark=CP, amph=[AMPH[0], AMPH[1], round(AMPH[2], 4)], temple=[round(TA[0], 1), round(TA[1], 1), round(TANG, 4)])
 json.dump(marks, open(os.path.join(ROOT, 'src/data/landmarks.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
 f = os.path.join(ROOT, 'public/data/surroundings.json'); json.dump(out, open(f, 'w'), separators=(',', ':'))
 print({k: len(v) for k, v in out.items() if isinstance(v, list)}, 'hill max', max(map(max, hills)), os.path.getsize(f) // 1024, 'KB')

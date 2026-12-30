@@ -1,7 +1,7 @@
 /** Cutaway floor and apartment models built from the CAD-derived plans. */
 import * as THREE from "three";
-import { plans, residentialPlan, type Item, type Poly, type Rect, type ResidentialPlan, type Ring, type UnitPlan } from "@/lib/plans";
-import type { Level, Suffix } from "@/lib/building";
+import { plans, residentialPlan, type Item, type Poly, type Rect, type ResidentialPlan, type Ring, type UnitPlan, groundColumns, lobbyDoor, lobbyItems, parked } from "@/lib/plans";
+import { levels, type Level, type Suffix } from "@/lib/building";
 import { box, boxOf, cyl, extrude, flat, mergePlain, Parts, ringOf, sample, type G } from "./kit";
 import { C, type Materials } from "./materials";
 import { kitchen, mediaWall, placeItem, rug } from "./furniture";
@@ -102,44 +102,104 @@ function core(s: Parts, glass: G[], plan: { walls: Poly[]; windows: Rect[]; stai
   walls(s, plan.walls, h); windows(s, glass, plan.windows, h); stairs(s, plan.stairs, h);
 }
 const CARS = ["#e8e6e1", "#30363c", "#8c2f2b", "#9aa1a6", "#274a6b", "#c9b48a"];
-export function car(p: Parts, x: number, y: number, a: number, k: number, L = 4.1, base = 0) {
-  const o = new Parts(), c = CARS[k % CARS.length];
-  o.add(box(L, 0.55, 1.7, 0, 0.55, 0, 0.18), c).add(box(L * 0.52, 0.5, 1.45, -L * 0.03, 1.02, 0, 0.2), "#20262b").add(box(L * 0.4, 0.08, 1.35, -L * 0.03, 1.27, 0, 0.03), c);
+export function car(p: Parts, x: number, y: number, a: number, k: number, L = 4.1, base = 0, tall = false) {
+  const o = new Parts(), c = CARS[k % CARS.length], up = tall ? 0.28 : 0, long = tall ? 0.66 : 0.52;
+  o.add(box(L, 0.55, 1.7, 0, 0.55, 0, 0.18), c).add(box(L * long, 0.5 + up, 1.45, -L * 0.03 - up * 0.6, 1.02 + up / 2, 0, 0.2), "#20262b").add(box(L * (long - 0.12), 0.08, 1.35, -L * 0.03 - up * 0.6, 1.27 + up, 0, 0.03), c);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) o.add(cyl(0.32, 0.2, 0, 0, 0, 12).rotateX(Math.PI / 2).translate(sx * L * 0.31, 0.32, sz * 0.78), "#17191b");
   p.place(o, new THREE.Matrix4().makeRotationY(a).setPosition(x, base, -y));
 }
-export function parkingFloor(): Model[] {
+/** Solid with a side profile in (x, height), running from y0 to y1 on plan. */
+function profile(pts: [number, number][], y0: number, y1: number): G {
+  return new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, h]) => new THREE.Vector2(x, h))), { depth: y1 - y0, bevelEnabled: false, curveSegments: 1 }).translate(0, 0, -y1);
+}
+export function parkingFloor(floor: number): Model[] {
   const p = plans.parking, s = new Parts(), glass: G[] = [], f = new Parts(), lines = new Parts();
-  s.add(extrude([p.outline], -0.25, 0), "#a9a59c");
+  // One straight 1:8 ramp climbs from the floor below and arrives at the east end; the next floor's ramp, directly above, is left out.
+  const [x0, y0, x1, y1] = p.ramp, drop = (x1 - x0) / 8, foot = x0 - 3, mid = (y0 + y1) / 2, at = (x: number) => ((x - x1) / (x1 - x0)) * drop;
+  s.add(extrude([p.outline, [[x0, y0], [x0, y1], [x1, y1], [x1, y0]]], -0.25, 0), "#a9a59c");
   core(s, glass, p, 1.6);
-  const [x0, y0, x1, y1] = p.ramp, mid = (y0 + y1) / 2;
-  for (let i = 0; i < 24; i++) { const a = x0 + ((x1 - x0) * i) / 24, b = x0 + ((x1 - x0) * (i + 1)) / 24, k = (i + 1) / 24; s.add(boxOf([a, y0, b, mid], 0, 0.06 + (1 - k) * 1.35), "#8d8a84").add(boxOf([a, mid, b, y1], 0, 0.06 + k * 1.35), "#85827c"); }
+  s.add(profile([[foot, -drop - 0.2], [x0, -drop - 0.2], [x1, -0.2], [x1, 0], [x0, -drop], [foot, -drop]], y0, y1), "#8d8a84");
+  for (const y of [y0 - 0.15, y1]) s.add(profile([[foot, -drop - 0.2], [x0, -drop - 0.2], [x1, -0.25], [foot, -0.25]], y, y + 0.15), "#b9b4aa");
+  s.add(boxOf([foot - 0.15, y0 - 0.15, foot, y1 + 0.15], -drop - 0.2, -0.25), "#7d7a74");
+  s.add(boxOf([x0 - 0.15, y0 - 0.15, x1, y0], 0, 0.9), C.stone).add(boxOf([x0 - 0.15, y0, x0, y1], 0, 0.9), C.stone);
+  for (let x = x0 + 0.8; x < x1 - 1.5; x += 3) lines.add(profile([[x, at(x) + 0.01], [x + 1.5, at(x + 1.5) + 0.01], [x + 1.5, at(x + 1.5) + 0.03], [x, at(x) + 0.03]], mid - 0.06, mid + 0.06), "#f3efe2");
   sample(p.outline, 0.34, true).forEach((q) => f.add(box(0.07, 1, 0.16, 0, 0.5, 0).rotateY(q.a).translate(q.x, 0, -q.y), C.copper));
+  const cars = parked(floor, "car"), bikes = parked(floor, "bike");
   p.bays.car.forEach(([x, y, a, L, w], i) => {
     for (const side of [-1, 1]) lines.add(box(L, 0.015, 0.07, 0, 0.012, (side * w) / 2).rotateY(a).translate(x, 0, -y), "#f3efe2");
-    if (i % 5 !== 3) car(f, x, y, a, i, Math.min(4.1, L - 0.4));
+    const v = cars[i];
+    if (v) car(f, x, y, v.turned ? a + Math.PI : a, v.colour, Math.min(v.tall ? 4.4 : 4, L - 0.4), 0, v.tall);
   });
-  p.bays.bike.forEach(([x, y, a, L, w]) => {
+  p.bays.bike.forEach(([x, y, a, L, w], i) => {
     for (const side of [-1, 1]) lines.add(box(L, 0.015, 0.05, 0, 0.012, (side * w) / 2).rotateY(a).translate(x, 0, -y), "#cfe3c6");
-    f.add(box(1.3, 0.4, 0.22, 0, 0.62, 0, 0.1).rotateY(a).translate(x, 0, -y), "#2f5a48").add(box(1.5, 0.45, 0.09, 0, 0.27, 0, 0.04).rotateY(a).translate(x, 0, -y), "#1b1d1f");
+    const v = bikes[i];
+    if (v) f.add(box(1.3, 0.4, 0.22, 0, 0.62, 0, 0.1).rotateY(a).translate(x, 0, -y), ["#2f5a48", "#8c2f2b", "#30363c"][v.colour % 3]).add(box(1.5, 0.45, 0.09, 0, 0.27, 0, 0.04).rotateY(a).translate(x, 0, -y), "#1b1d1f");
   });
   return [m(s.build(), "opaque"), m(mergePlain(glass), "clear", { cast: false, order: 2 }), m(lines.build(), "opaque", { cast: false }), m(f.build(), "soft", { tag: "furniture" })];
+}
+/** The curved 1:8 ramp from the ground up to the 1st floor, arriving at the east end of the opening in the parking slab. */
+export function groundRamp(s: Parts, rise: number, raised?: Parts) { // `raised` collects the part above the rooms and turns on the side walls
+  const [, y0, x1, y1] = plans.parking.ramp, half = (y1 - y0) / 2, cy = (y0 + y1) / 2, top = 17.68, cx = -12.245, bend = 8, R = bend - cy;
+  const L1 = top - bend, L2 = (R * Math.PI) / 2, len = L1 + L2 + x1 - cx, start = len - rise * 8;
+  const at = (d: number) => { // point on the centre line, unit vector to its left, and height
+    const h = Math.max(0.07, (d - start) / 8), t = Math.min(Math.max((d - L1) / R, 0), Math.PI / 2);
+    return { x: d < L1 + L2 ? cx - R * Math.cos(t) : cx + d - L1 - L2, y: d < L1 ? top - d : bend - R * Math.sin(t), nx: Math.cos(t), ny: Math.sin(t), h };
+  };
+  const strip = (a: number, b: number, o0: number, o1: number, lo: (h: number) => number, hi: (h: number) => number, color: string) => {
+    const into = raised && a >= L1 + L2 - 0.01 ? raised : s;
+    const g = new THREE.BoxGeometry(1, 1, 1).toNonIndexed(), v = g.attributes.position, A = at(a), B = at(b);
+    for (let i = 0; i < v.count; i++) { const q = v.getX(i) < 0 ? A : B, o = v.getZ(i) < 0 ? o1 : o0; v.setXYZ(i, q.x + q.nx * o, v.getY(i) < 0 ? lo(q.h) : hi(q.h), -(q.y + q.ny * o)); }
+    g.computeVertexNormals(); into.add(g, color);
+  };
+  const stops = [0, start, L1, ...Array.from({ length: 16 }, (_, i) => L1 + (L2 * (i + 1)) / 16), len];
+  stops.slice(1).forEach((b, i) => {
+    const a = stops[i], solid = b <= L1 + L2 + 0.01;
+    strip(a, b, -half, half, (h) => (solid ? 0 : h - 0.22), (h) => h, "#8d8a84");
+    if (raised && i) for (const o of [-half, half - 0.15]) strip(a, b, o, o + 0.15, (h) => h - 0.02, (h) => h + 0.8, C.stone);
+  });
+  for (let d = 1; d < len - 1.5; d += 3) strip(d, d + 1.5, -0.06, 0.06, (h) => h, (h) => h + 0.02, "#f3efe2");
+  return (x: number) => at(Math.min(len, Math.max(L1 + L2, L1 + L2 + x - cx))).h - 0.22; // underside along the straight part
 }
 export function groundFloor(): Model[] {
   const p = plans.ground, s = new Parts(), glass: G[] = [], h = 1.7;
   s.add(extrude([p.site], -0.25, 0), "#bdb6a9").add(extrude([plans.parking.outline], 0, 0.04), "#aaa69d");
   core(s, glass, p, h);
-  p.columns.forEach((c) => s.add(extrude([c], 0, h), "#8f8a80"));
-  p.ramp.forEach((r) => s.add(extrude(r, 0.04, 0.08), "#6c6c6b"));
+  const raised = new Parts(), under = groundRamp(s, levels[1].elevation, raised);
+  groundColumns.forEach((c) => { // those beside the straight part of the ramp reach up to carry it
+    const x = Math.min(...c.map((q) => q[0])), y = c.reduce((t, q) => t + q[1], 0) / c.length, holds = x > -12 && x < 12 && ((y > -2 && y < -1) || (y > 4.6 && y < 5.2));
+    s.add(extrude([c], 0, h), "#8f8a80");
+    if (holds && under(x) > h) raised.add(extrude([c], h, under(x)), "#8f8a80");
+  });
   const shops = Object.values(p.shops).map((x) => flat([x.poly], 0.06)), lobby = flat([p.lobby], 0.06);
   for (const { poly } of Object.values(p.shops)) shopfront(poly, glass, s, h);
   const f = new Parts();
-  sofaSet(f, 1.2, 14.2);
-  return [m(s.build(), "opaque"), m(mergePlain(glass), "clear", { cast: false, order: 2 }), m(mergePlain([...shops, lobby]), "marble", { cast: false }), m(f.build(), "soft", { tag: "furniture" })];
+  lobbyRoom(s, glass, f, h);
+  return [m(s.build(), "opaque"), m(mergePlain(glass), "clear", { cast: false, order: 2 }), m(mergePlain([...shops, lobby]), "marble", { cast: false }), m(f.build(), "soft", { tag: "furniture" }), m(raised.build(), "rampGhost", { cast: false, order: 5 })];
 }
-function sofaSet(f: Parts, x: number, y: number) {
-  const it = (k: string, r: Rect, d: Item["f"]): Item => ({ k, r, f: d, u: null });
-  placeItem(f, it("sofa", [x + 2, y - 1.2, x + 2.9, y + 1.2], "w")); placeItem(f, it("table", [x + 0.9, y - 0.5, x + 1.6, y + 0.5], null)); placeItem(f, it("chair", [x - 0.4, y - 0.5, x + 0.5, y + 0.4], "e"));
+function lobbyRoom(s: Parts, glass: G[], f: Parts, h: number) {
+  const [x0, x1, y] = [-2.94, 5.46, 16.9], [d0, d1] = lobbyDoor;
+  for (const [a, b] of [[x0, d0], [d1, x1]]) { // glass front with an opening for the doors
+    glass.push(boxOf([a, y - 0.01, b, y + 0.01], 0.1, h - 0.06)); s.add(boxOf([a, y - 0.04, b, y + 0.04], 0, 0.1), C.frame);
+    for (const x of [a, (a + b) / 2, b]) s.add(boxOf([x - 0.03, y - 0.04, x + 0.03, y + 0.04], 0, h), C.frame);
+  }
+  s.add(boxOf([x0, y - 0.05, x1, y + 0.05], h - 0.06, h), C.frame);
+  for (const [x, a] of [[d0, 1.2], [d1, Math.PI - 1.2]]) { // double doors standing open, inwards
+    const leaf = (d1 - d0) / 2 - 0.04;
+    glass.push(box(leaf, h - 0.16, 0.02, leaf / 2, h / 2, 0).rotateY(-a).translate(x, 0, -y));
+    s.add(box(0.03, 0.5, 0.08, leaf - 0.12, 0.95, 0).rotateY(-a).translate(x, 0, -y), C.copper);
+  }
+  lobbyItems.forEach(({ k, r, f: face }) => {
+    const [a, b, c, d] = r, cx = (a + c) / 2, cy = (b + d) / 2;
+    if (k === "rug") f.add(boxOf(r, 0.06, 0.075), "#b9a582").add(boxOf([a + 0.18, b + 0.18, c - 0.18, d - 0.18], 0.075, 0.082), "#d9ccb2");
+    else if (k === "desk") {
+      f.add(boxOf([a + 0.06, b + 0.06, c, d - 0.06], 0.06, 1), "#6b4630").add(boxOf([a, b, c + 0.04, d], 1, 1.07), "#efe9dd").add(boxOf([a + 0.02, b + 0.06, a + 0.06, d - 0.06], 0.16, 0.22), C.copper);
+      for (let v = b + 0.15; v < d - 0.1; v += 0.16) f.add(boxOf([a + 0.03, v, a + 0.06, v + 0.07], 0.22, 0.98), "#8a5c3e");
+      for (const v of [b + 0.95, d - 0.95]) f.add(boxOf([cx + 0.02, v - 0.25, cx + 0.05, v + 0.25], 1.1, 1.42), "#22282c");
+    } else if (k === "stool") f.add(cyl(0.22, 0.1, cx, 0.66, -cy, 16), "#2f5a48").add(cyl(0.03, 0.6, cx, 0.34, -cy, 8), "#55595b").add(cyl(0.2, 0.03, cx, 0.08, -cy, 16), "#55595b");
+    else if (k === "panel") { f.add(boxOf(r, 0.06, 1.62), "#0b4636"); for (let v = b + 0.1; v < d; v += 0.2) f.add(boxOf([a - 0.04, v, a, v + 0.07], 0.06, 1.62), C.copper); }
+    else if (k === "plant") f.add(cyl(0.24, 0.45, cx, 0.28, -cy, 14), "#efe9dd").add(new THREE.IcosahedronGeometry(0.34, 1).translate(cx, 0.82, -cy), "#4f7d3d").add(new THREE.IcosahedronGeometry(0.24, 1).translate(cx + 0.08, 1.15, -cy + 0.05), "#5c8a45");
+    else placeItem(f, { k, r, f: face ?? null, u: null });
+  });
 }
 /** Glazing on the shop edges that sit on the podium outline (south and east roads). */
 function shopfront(poly: Ring, glass: G[], s: Parts, h: number) {
@@ -169,6 +229,7 @@ export function amenityDeck(h = 1.6): Model[] {
     s.add(box(L + 0.05, 0.75, 0.35, 0, 0.37, 0).rotateY(ang).translate((a[0] + b[0]) / 2, 0, -(a[1] + b[1]) / 2), C.ledge);
     g.add(box(L, 0.45, 0.5, 0, 0.9, 0, 0.18).rotateY(ang).translate((a[0] + b[0]) / 2, 0, -(a[1] + b[1]) / 2), "#48733a");
   });
+  p.poolEdge.forEach((e) => s.add(extrude(e, 0, 0.16), "#e7ecec")); // separator between the pools, just above the water
   p.steps.forEach((r) => s.add(boxOf(r, 0.02, 0.07), "#e5ddcf"));
   for (let i = 0; i < 24; i++) s.add(boxOf([-7.35 + i * 0.6, -7.5, -7.1 + i * 0.6, -6.2], 0.04, 0.09), "#e5ddcf");
   p.courtLines.forEach((l) => l.slice(1).forEach((b, i) => { const a = l[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L > 0.02) s.add(box(L + 0.03, 0.01, 0.06, 0, 0.075, 0).rotateY(Math.atan2(b[1] - a[1], b[0] - a[0])).translate((a[0] + b[0]) / 2, 0, -(a[1] + b[1]) / 2), "#f7f2e6"); }));
@@ -197,14 +258,14 @@ export function terraceFloor(): Model[] {
 export function floorModels(l: Level): Model[] {
   switch (l.category) {
     case "ground": return groundFloor();
-    case "parking": return parkingFloor();
+    case "parking": return parkingFloor(l.index);
     case "amenity": return amenityDeck();
     case "terrace": return terraceFloor();
     default: return residentialFloor(residentialPlan(l));
   }
 }
 const cache = new Map<string, Model[]>();
-/** Models are shared: 6 floor assets and 7 apartment assets serve every level and home. */
+/** Models are shared: 8 floor assets (one for each parking floor) and 7 apartment assets serve every level and home. */
 export function cached(key: string, make: () => Model[]) {
   let v = cache.get(key);
   if (!v) cache.set(key, (v = make()));

@@ -1,11 +1,11 @@
 "use client";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { Html, OrbitControls } from "@react-three/drei";
+import { OrbitControls } from "@react-three/drei";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { OrbitControls as Orbit } from "three-stdlib";
 import { categoryLabel, levelById, levels, levelSummary, unitById, unitsOn, type Level, type Suffix } from "@/lib/building";
-import { plans, residentialPlan, roomList } from "@/lib/plans";
+import { plans, rampLabel, residentialPlan, roomList } from "@/lib/plans";
 import { useExplorer, type Preset } from "@/lib/store";
 import { buildExterior } from "@/three/exterior";
 import { apartment, cached, floorModels, type Model } from "@/three/interiors";
@@ -13,6 +13,7 @@ import { extrude, ribbon } from "@/three/kit";
 import { materials, setNight } from "@/three/materials";
 import { placeLabels, type Rect, type Shift } from "@/lib/labels";
 import { distance, landmarks } from "@/lib/places";
+import { Html } from "./Html";
 import { buildSurroundings, loadSurroundings } from "@/three/surroundings";
 
 type V = [number, number, number];
@@ -182,7 +183,7 @@ function makeExterior() {
 /** True when the tower stands between the camera and a label. */
 const tower = new THREE.Box3(new THREE.Vector3(-22, 0, -18), new THREE.Vector3(22, 88, 18)), ray = new THREE.Ray(), hit = new THREE.Vector3();
 const POLE: Record<string, number> = { "central-park": 260, "kharghar-valley-golf-course": 165, "iskcon-temple": 85, "central-park-metro-station": 60, "bd-somani-international-school": 95, "pandavkada-waterfalls": 60, "driving-range-waterfall": 60 };
-/** Labels on screen. Drei positions each one at its marker; LabelLayout then shifts them apart. */
+/** Labels on screen. Html positions each one at its marker; LabelLayout then shifts them apart. */
 const tags = new Map<string, { el: HTMLElement; at: THREE.Vector3; rank: number }>();
 function Tag({ id, at, rank, children }: { id: string; at: THREE.Vector3; rank: number; children: React.ReactNode }) {
   const el = useRef<HTMLDivElement>(null), invalidate = useThree((s) => s.invalidate);
@@ -193,7 +194,16 @@ function TagBody({ el, onMount, deps, children }: { el: React.RefObject<HTMLDivE
   useEffect(onMount, deps);
   return <div ref={el} className="tag-shift" style={{ visibility: "hidden" }}>{children}</div>;
 }
-function LabelLayout() {
+/** A label inside a floor or home, at [x, height, z]. */
+function Note({ id, p: [x, y, z], rank = 3, children }: { id: string; p: V; rank?: number; children: React.ReactNode }) {
+  const at = useMemo(() => new THREE.Vector3(x, y, z), [x, y, z]);
+  return <Tag id={id} at={at} rank={rank}>{children}</Tag>;
+}
+/** Shop numbers are small and stay on their own shop; apartment pins are spaced apart like other labels. */
+function Pin({ fixed, ...note }: Parameters<typeof Note>[0] & { fixed: boolean }) {
+  return fixed ? <Html position={note.p} center zIndexRange={[4, 0]} style={{ pointerEvents: "none" }}>{note.children}</Html> : <Note {...note} />;
+}
+function LabelLayout({ indoors = false }: { indoors?: boolean }) {
   const { gl, size, invalidate } = useThree(), presenting = useExplorer((s) => s.presenting), last = useRef(new Map<string, Shift | null>()), v = useMemo(() => new THREE.Vector3(), []);
   useEffect(() => { // opening the panel changes the free space without moving the camera
     const seen = new ResizeObserver(() => invalidate());
@@ -207,11 +217,11 @@ function LabelLayout() {
     gl.domElement.closest(".explorer")?.querySelectorAll(".glass, .hint").forEach((e) => { const b = e.getBoundingClientRect(); if (b.width) blocked.push([b.left - o.left, b.top - o.top, b.right - o.left, b.bottom - o.top]); });
     const items = [...tags].sort((a, b) => a[1].rank - b[1].rank).flatMap(([id, t]) => {
       ray.origin.copy(camera.position); ray.direction.copy(t.at).sub(camera.position).normalize();
-      if (id !== "site" && ray.intersectBox(tower, hit) && hit.distanceTo(camera.position) < t.at.distanceTo(camera.position)) return [];
+      if (!indoors && id !== "site" && ray.intersectBox(tower, hit) && hit.distanceTo(camera.position) < t.at.distanceTo(camera.position)) return [];
       v.copy(t.at).project(camera);
       return v.z > 1 ? [] : [{ id, x: (v.x + 1) * size.width / 2, y: (1 - v.y) * size.height / 2, w: t.el.offsetWidth, h: t.el.offsetHeight, keep: t.rank < 2 }];
     });
-    const clear = landmarks.filter((l) => l.kind === "Zone").flatMap((l): Rect[] => { // the DRC lettering painted on the ground
+    const clear = indoors ? [] : landmarks.filter((l) => l.kind === "Zone").flatMap((l): Rect[] => { // the DRC lettering painted on the ground
       const q = [[-80, -28], [80, -28], [80, 28], [-80, 28]].map(([a, b]) => v.set(l.at[0] + a, 0, -l.at[1] - b).project(camera).clone());
       if (q.some((p) => p.z > 1)) return [];
       const xs = q.map((p) => (p.x + 1) * size.width / 2), ys = q.map((p) => (1 - p.y) * size.height / 2);
@@ -332,7 +342,7 @@ function Refresh({ on }: { on: unknown }) {
 
 function Floor({ level }: { level: Level }) {
   const { furniture, unit, hoverUnit, selectUnit, openUnit, set, labels, view, presenting } = useExplorer();
-  const list = useMemo(() => cached(level.model, () => floorModels(level)), [level]);
+  const list = useMemo(() => cached(level.category === "parking" ? level.model + level.id : level.model, () => floorModels(level)), [level]);
   const residential = level.category === "typical" || level.category === "refuge";
   const zones = useMemo(() => {
     if (residential) return unitsOn(level.id).map((u) => ({ id: u.id, title: u.id, sub: `${u.bhk} BHK`, poly: residentialPlan(level).units[u.suffix].poly }));
@@ -340,7 +350,7 @@ function Floor({ level }: { level: Level }) {
     return [];
   }, [level, residential]);
   const geo = useMemo(() => zones.map((z) => ({ ...z, hit: extrude([z.poly], 0, 1.5), edge: ribbon(z.poly, 0.03, residential ? 1.56 : 1.75, true), top: extrude([z.poly], 0.03, 0.06), c: labelPoint(z.poly) })), [zones, residential]);
-  const notes = useMemo(() => NOTES[level.category] ?? [], [level]);
+  const notes = useMemo<NoteAt[]>(() => [...(level.category === "parking" ? [[rampLabel(level.index), 0, 1.8] as NoteAt] : []), ...(NOTES[level.category] ?? [])], [level]);
   return (
     <group>
       <Models list={list} furniture={furniture} />
@@ -357,24 +367,25 @@ function Floor({ level }: { level: Level }) {
             {(on || hot) && <mesh geometry={z.edge} material={on ? strong : glow} raycast={() => {}} renderOrder={4} />}
             {(on || hot) && <mesh geometry={z.top} material={glow} raycast={() => {}} renderOrder={3} />}
             {labels && view === "floor" && (
-              <Html position={[z.c[0], 1.7, -z.c[1]]} center zIndexRange={[5, 0]}>
-                <button type="button" className={`pin3d ${on ? "is-on" : ""} ${presenting ? "pin3d-lg" : ""}`} aria-pressed={on} onClick={() => (on && residential ? openUnit(z.id) : selectUnit(z.id))}
+              <Pin id={z.id} p={[z.c[0], residential ? 1.7 : 0.1, -z.c[1]]} rank={on ? 0 : 1} fixed={!residential}>
+                <button type="button" className={`pin3d ${residential ? "" : "pin3d-shop"} ${on ? "is-on" : ""} ${presenting ? "pin3d-lg" : ""}`} aria-pressed={on} aria-label={residential ? undefined : z.title} onClick={() => (on && residential ? openUnit(z.id) : selectUnit(z.id))}
                   onPointerEnter={() => set({ hoverUnit: z.id })} onPointerLeave={() => set({ hoverUnit: null })}>
-                  <b>{on ? "✓ " : ""}{z.title}</b>{z.sub && <span>{z.sub}</span>}
+                  <b>{residential ? `${on ? "✓ " : ""}${z.title}` : z.id === "S11" ? z.title : z.title.slice(5)}</b>{z.sub && <span>{z.sub}</span>}
                 </button>
-              </Html>
+              </Pin>
             )}
           </group>
         );
       })}
-      {labels && view === "floor" && notes.map((n) => <Html key={n[0]} position={[n[1], n[3] ?? 1.8, -n[2]]} center zIndexRange={[4, 0]} style={{ pointerEvents: "none" }}><span className="note3d">{n[0]}</span></Html>)}
+      {labels && view === "floor" && notes.map((n) => <Note key={n[0]} id={n[0]} p={[n[1], n[3] ?? 1.8, -n[2]]}><span className="note3d">{n[0]}</span></Note>)}
+      {labels && view === "floor" && <LabelLayout indoors />}
     </group>
   );
 }
-type Note = [string, number, number, number?];
-const NOTES: Partial<Record<Level["category"], Note[]>> = {
-  ground: [["Entrance lobby", 1.2, 12.5], ["Lifts", 3.6, 6.4], ["Ramp to podium", -18.6, 10], ["Transformer room", -18.2, -15]],
-  parking: [["Vehicle ramp", 0, 1.8], ["Lifts and stairs", 0, 6.8], ["Central Park side", 0, 15.4, 2.6]],
+type NoteAt = [string, number, number, number?];
+const NOTES: Partial<Record<Level["category"], NoteAt[]>> = {
+  ground: [["Entrance lobby", 1.25, 16.9, 2.3], ["Lifts", 3.6, 6.4], ["Ramp to 1st floor", -18.6, 10, 2.4], ["Transformer room", -18.2, -15], ["Fire control", -5.5, 3.1], ["Meter room", -0.7, 3.1], ["Telecom rooms", 5.8, 3.1]],
+  parking: [["Lifts and stairs", 0, 6.8], ["Central Park side", 0, 15.4, 2.6]],
   amenity: [["Swimming pool 11 × 8 m", 12.6, -10.4], ["Children’s pool", 16.1, -4.6], ["Poolside deck", 19.6, -9.4, 3.4], ["Multipurpose court", -0.6, -12.2], ["Children’s play area", -14.2, -8.6, 3.6], ["Jogging track", -8.6, -16.2], ["Reflexology path", -18.6, 1.6], ["Party lawn", 18.4, 3.4, 3.4], ["Fitness centre / society office", -8.4, 0.6], ["Driver’s room", -2.6, 1]],
   refuge: [["Refuge area", -4.6, 13.9]],
   terrace: [["Domestic water tank", -8.2, 7.2, 7.6], ["Fire water tank", 8.2, 6.8, 6.6], ["Terrace", 14, 13]],
@@ -396,8 +407,9 @@ function Apartment({ id }: { id: string }) {
       <Refresh on={u.model + furniture} />
       <mesh rotation-x={-Math.PI / 2} position-y={-0.3} receiveShadow><circleGeometry args={[60, 48]} /><shadowMaterial opacity={0.2} /></mesh>
       {labels && rooms.filter((r) => r.label !== "Bathroom" && r.label !== "Dressing").map((r, i) => (
-        <Html key={i} position={[(r.rect[0] + r.rect[2]) / 2, 1.5, -(r.rect[1] + r.rect[3]) / 2]} center zIndexRange={[4, 0]} style={{ pointerEvents: "none" }}><span className="note3d">{r.label}</span></Html>
+        <Note key={i} id={r.label} p={[(r.rect[0] + r.rect[2]) / 2, 1.5, -(r.rect[1] + r.rect[3]) / 2]}><span className="note3d">{r.label}</span></Note>
       ))}
+      {labels && <LabelLayout indoors />}
     </group>
   );
 }

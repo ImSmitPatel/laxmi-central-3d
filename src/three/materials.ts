@@ -90,6 +90,7 @@ function create() {
     soft: std({ vertexColors: true, roughness: 0.7 }),
     glass, lit,
     ghost: new THREE.MeshStandardMaterial({ color: "#d9d2c3", transparent: true, opacity: 0.1, depthWrite: false, roughness: 0.6 }),
+    rampGhost: std({ vertexColors: true, transparent: true, opacity: 0.26 }), // raised ramp: rooms below stay visible
     clear: new THREE.MeshStandardMaterial({ color: "#a9cfd8", transparent: true, opacity: 0.32, roughness: 0.05, metalness: 0.2, depthWrite: false, side: THREE.DoubleSide }),
     copper: std({ color: C.copper, roughness: 0.55, metalness: 0.25 }),
     copperBack: std({ color: C.copperDark, roughness: 0.8 }),

@@ -7,7 +7,7 @@ import { levels, type Bhk, units } from "@/lib/building";
 import { plans, type Rect, type ResidentialPlan, type Ring } from "@/lib/plans";
 import { box, boxOf, ccw, extrude, hash, offset, Parts, ribbon, sample, mergePlain, ringOf, type G } from "./kit";
 import { C, type Materials } from "./materials";
-import { amenityDeck, car, terraceFloor, tree } from "./interiors";
+import { amenityDeck, car, terraceFloor, tree, groundRamp } from "./interiors";
 
 export interface Exterior { floors: THREE.Group[]; picks: THREE.Mesh[]; site: THREE.Group; homes: { bhk: Bhk; mesh: THREE.Mesh; level: number }[] }
 
@@ -85,7 +85,7 @@ function groundLevel(M: Materials, h: number) {
   sample(run, 1).forEach((q) => p.add(box(0.06, 3.45, 0.1, 0, 2, 0).rotateY(q.a).translate(q.x, 0, -q.y), C.frame));
   P.walls.forEach((w) => p.add(extrude(w, 0, h - 0.3), C.stone));
   P.columns.forEach((c) => p.add(extrude([c], 0, h - 0.3), "#8f8a80"));
-  P.ramp.forEach((r) => p.add(extrude(r, 0, 0.06), "#6c6c6b"));
+  groundRamp(p, h);
   // Lobby portal on the Central Park side
   glass.push(boxOf([-2.9, 16.85, 5.3, 16.95], 0.45, 4.2));
   for (const x of [-3.4, 5.2]) p.add(boxOf([x, 17.1, x + 0.9, 18.3], 0, 4.4), "#cfcbc3");
@@ -153,6 +153,7 @@ export function buildExterior(M: Materials): Exterior {
       amenityDeck(3.5).forEach((x) => add(g, x.geometry, M[x.material] as THREE.Material, x.cast));
       cladding(g, M, upper, 0.25, l.height - 0.5, false, true);
       const p = new Parts().add(extrude([slabRing], -0.3, -0.02), C.ledge); band(p, upper, -0.2, 0.25, -0.1, 0.42, C.ledge); band(p, upper, l.height - 0.55, l.height - 0.1, -0.25, 0.42, C.ledge);
+      plans.amenity.towerColumns.forEach((c) => p.add(extrude([c], 0, l.height), C.stone)); // carry the tower; left out of the open floor view
       add(g, p.build(), M.opaque);
     } else if (l.category === "terrace") {
       terraceFloor().forEach((x) => add(g, x.geometry, M[x.material] as THREE.Material));

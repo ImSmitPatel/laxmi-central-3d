@@ -136,25 +136,41 @@ def door_gaps(wall, win, area):
     return [g.bounds for g in found]
 
 ROOM = re.compile(r"^([A-Z ]*?)\s*(\d\.\d\d)x(\d\.\d\d)", re.S)
+ANCHOR = {"bed": "BED", "wc": "TOILET", "hob": "KITCHEN", "sofa": "LIVING"}  # what each drawn item says about the room around it
+OPEN = {"LIVING", "DINING"}  # one open space in the drawing, so these two may share a little floor
 def rooms(n, wall, win, zones):
-    solid = unary_union([wall] + [box(*w) for w in win]); out = []
+    """Fits every printed room size into its home. Rooms are fitted together, so two can never settle on the same spot."""
+    solid = unary_union([wall] + [box(*w) for w in win]); labels = []
     for l, x, y, s in texts:
-        if not inside(n, x, y): continue
-        m = ROOM.match(s.replace("\n", " "))
+        m = inside(n, x, y) and ROOM.match(s.replace("\n", " "))
         if not m or "LIFT" in s or "LOBBY" in s: continue
-        name, a, b = m[1].strip() or "FOYER", float(m[2]), float(m[3]); best = (9e9,)
-        for uid, z in zones.items():
-            if z.distance(Point(x, y)) > .8: continue
-            free = z.buffer(.06).difference(solid); shapely.prepare(free)
+        uid, d = min(((u, z.distance(Point(x, y))) for u, z in zones.items()), key=lambda q: q[1])
+        if d <= .8: labels.append((uid, m[1].strip() or "FOYER", float(m[2]), float(m[3]), x, y))
+    out = []; items = [(ANCHOR[FURN[i[0]]], i[2:]) for i in inserts if FURN.get(i[0]) in ANCHOR and inside(n, i[2], i[3])]
+    for uid, z in zones.items():
+        fixed = [q for q in items if z.contains(Point((q[1][0] + q[1][2]) / 2, (q[1][1] + q[1][3]) / 2))]
+        free = z.buffer(.06).difference(solid); shapely.prepare(free)
+        mine = sorted((q for q in labels if q[0] == uid), key=lambda q: (q[1] in OPEN, -q[2] * q[3])); at = [None] * len(mine)
+        def fit(k):
+            _, name, a, b, x, y = mine[k]; best = (9e9,)
+            others = [(at[i][1], .6 if name in OPEN and mine[i][1] in OPEN else 1.5) for i in range(len(mine)) if i != k and at[i]]
             for w, h in {(a, b), (b, a)}:
-                for step, rng, (cx, cy) in ((.15, 2.7, (x, y)), (.02, .16, None or (0, 0))):
-                    if rng < 1: cx, cy = coarse
+                for step, rng in ((.15, 2.7), (.02, .16)):
+                    cx, cy = (x, y) if rng > 1 else coarse
                     g = np.arange(-rng, rng + 1e-6, step); X, Y = [v.ravel() + o for v, o in zip(np.meshgrid(g, g), (cx, cy))]
                     B = shapely.box(X - w / 2, Y - h / 2, X + w / 2, Y + h / 2)
-                    sc = w * h - shapely.area(shapely.intersection(B, free)) + .04 * np.hypot(X - x, Y - y)
+                    off = w * h - shapely.area(shapely.intersection(B, free)); sc = off + .04 * np.hypot(X - x, Y - y)
+                    cover = lambda o: np.clip(np.minimum(X + w / 2, o[2]) - np.maximum(X - w / 2, o[0]), 0, None) * np.clip(np.minimum(Y + h / 2, o[3]) - np.maximum(Y - h / 2, o[1]), 0, None)
+                    for o, k2 in others: sc = sc + k2 * cover(o)  # overlap with rooms already placed
+                    share = [(kind == name, cover(o) / ((o[2] - o[0]) * (o[3] - o[1]))) for kind, o in fixed]
+                    if any(own for own, _ in share): sc = sc + 3 * (1 - np.max([c for own, c in share if own], axis=0))  # a bedroom has a bed in it
+                    for own, c in share: sc = sc + (0 if own else 1.5 * c)  # and no hob
                     i = int(sc.argmin()); coarse = (X[i], Y[i])
-                if sc[i] < best[0]: best = (float(sc[i]), uid, name, B[i].bounds, [a, b])
-        if len(best) > 1: out.append(best)
+                if sc[i] < best[0]: best = (float(sc[i]), B[i].bounds, float(off[i]))
+            return best
+        for turn in range(3):  # largest first, then let each settle once its neighbours are known
+            for k in range(len(mine)): at[k] = fit(k)
+        out += [(f, uid, q[1], b, [q[2], q[3]]) for q, (_, b, f) in zip(mine, at)]
     return out
 
 FURN = {"BED": "bed", "zw$2749": "sofa", "Z$W@#47201681": "chair", "Z$W@#16A744FE": "table", "Z$W@#49486F92": "dining6",
@@ -269,6 +285,12 @@ def ground():
     ramp = [h for h in hatches("ground", ("TPClient-Hatch",)) if 40 < h.area < 90]
     lobby = Polygon([(345.75, 363.75), (354.2, 363.75), (354.2, 356.9), (356.1, 356.9), (356.1, 355.1), (342.95, 355.1), (342.95, 356.6), (345.75, 356.6)])
     cols = unary_union([f for f in faces(lines("ground", ("COLUMN",))) if f.area > .05])
+    # Shop 11's west and north walls and its wall to Shop 10 are drawn open-ended or joined to the thicker ramp wall, so faces() misses them
+    at = lambda *r: box(r[0] + P.ox, r[1] + P.oy, r[2] + P.ox, r[3] + P.oy)
+    wall = unary_union([wall, at(-14.645, -17.83, -14.495, -1.3), at(-14.645, -1.6, 5.93, -1.3), at(10.375, -17.83, 10.475, -10.18),
+        # entrance lobby: drawn as double lines on the finish layer
+        at(-3.09, 9.73, -2.94, 16.9), at(-5.89, 9.73, -2.94, 9.88), at(-5.89, 8.23, -5.74, 9.88), at(5.46, 9.95, 5.61, 16.9), at(5.46, 9.95, 7.55, 10.1), at(7.4, 8.23, 7.55, 10.1)]).buffer(.005, join_style=2).buffer(-.005, join_style=2)
+    o["walls"] = [P.poly(w) for w in parts(wall)]
     o.update(site=P.poly(site, .02)[0], shops=shops, services=rs, lobby=P.poly(lobby)[0], ramp=[P.poly(r, .02) for r in parts(unary_union(ramp))],
              columns=[P.poly(c)[0] for c in parts(cols)], trees=trees(P, "ground"))
     return o
@@ -294,11 +316,20 @@ def amenity():
         z[k] = P.poly(Polygon(pick(l, a).exterior), .02)[0]
     z["court"] = P.poly(max((Polygon(q.exterior) for q in faces(lines("amenity", ("Sports",)))), key=lambda f: f.area), .02)[0]
     z["court"] = P.poly(max((Polygon(q.exterior) for q in parts(unary_union(faces(lines("amenity", ("Sports",)))))), key=lambda f: f.area), .02)[0]
+    # the curved line between the main and children's pools is drawn on the wall layer, but it is a low kerb
+    basin = Polygon(z["pool"]).buffer(.05); o["poolEdge"] = [w for w in o["walls"] if basin.contains(Polygon(w[0]))]
+    o["walls"] = [w for w in o["walls"] if w not in o["poolEdge"]]; assert len(o["poolEdge"]) == 1
     out = Plan("parking"); outline = biggest(out, "parking", ("6Finish",))
     steps = [P.rect(i[2:]) for i in inserts if i[0] == "zw$259C" and inside("amenity", i[2], i[3])]
     o.update(outline=out.poly(outline, .01)[0], zones=z, steps=steps, furniture=furniture(P, wall, win, {}), trees=trees(P, "amenity"),
              courtLines=[[P.pt(*q) for q in p] for p in lines("amenity", ("Sports",))],
              office=P.poly(pick("USAGE  HATCH", 33), .02)[0], driver=P.poly(pick("USAGE  HATCH", 18.5), .02)[0])
+    # Tower columns from the typical floor, which stand on the podium. Left out: parts already drawn as podium walls, anything
+    # beyond the podium's rounded corners, and the ones inside the enclosed fitness and driver's rooms.
+    T = Plan("typical"); cols = unary_union([f for f in faces(lines("typical", ("COLUMN",))) if f.area > .05]); core = unary_union([Polygon(w[0], w[1:]) for w in o["walls"]]).buffer(.03)
+    edge = Polygon(o["outline"]).buffer(-.2); indoors = unary_union([Polygon(o["office"]), Polygon(o["driver"])]).buffer(0)
+    clear = [q for c in parts(cols) for q in parts(Polygon(T.poly(c)[0]).difference(core).intersection(edge)) if q.area > .15 and q.intersection(indoors).area < .4 * q.area]
+    o["towerColumns"] = [[[round(a, 3), round(b, 3)] for a, b in q.exterior.coords[:-1]] for q in clear]
     return o
 def terrace():
     P, wall, win, o = base("terrace")

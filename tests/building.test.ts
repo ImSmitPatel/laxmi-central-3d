@@ -83,3 +83,45 @@ test("download form needs all details and a correct, unexpired sum", () => {
     assert.ok(!checkCaptcha(token, String(sum), Date.now() + 16 * 60_000)); assert.ok(!checkCaptcha(`9${token}`, String(sum)));
   }
 });
+
+test("client-marked bungalow rows stay at two to three floors", () => {
+  const d = JSON.parse(readFileSync(new URL("../public/data/surroundings.json", import.meta.url), "utf8")), rows = JSON.parse(readFileSync(new URL("../tools/osm/bungalows.json", import.meta.url), "utf8")).strips;
+  const within = (x: number, y: number, r: number[]) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > y !== r[j + 1] > y && x < ((r[j] - r[i]) * (y - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
+  for (const r of rows) {
+    const l = d.buildings.filter((b: number[]) => { const p = b.slice(2), n = p.length / 2; return within(p.reduce((s, v, i) => s + (i % 2 ? 0 : v), 0) / n, p.reduce((s, v, i) => s + (i % 2 ? v : 0), 0) / n, r); });
+    assert.ok(l.length >= 3 && l.every((b: number[]) => b[0] <= 10 && b[1] >= 2), "tall building in a bungalow row");
+  }
+});
+
+test("school grounds: Vishwajyot is listed, Sector 20 park is not, and nothing stands on the courts", () => {
+  const d = JSON.parse(readFileSync(new URL("../public/data/surroundings.json", import.meta.url), "utf8")), l = JSON.parse(readFileSync(new URL("../src/data/landmarks.json", import.meta.url), "utf8"));
+  const within = (x: number, y: number, r: number[]) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > y !== r[j + 1] > y && x < ((r[j] - r[i]) * (y - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
+  const ids = l.map((x: any) => x.id), at = (id: string) => l.find((x: any) => x.id === id);
+  assert.ok(ids.includes("vishwajyot-international-school") && !ids.some((i: string) => i.includes("sector-20")));
+  const s = d.schools, V = at("vishwajyot-international-school").ring, R = at("ramsheth-thakur-public-school").ring, mid = (r: number[]) => [0, 1].map((k) => r.reduce((t, v, i) => t + (i % 2 === k ? v : 0), 0) / (r.length / 2));
+  assert.ok(within(mid(s.turf)[0], mid(s.turf)[1], V) && within(s.yard[0], s.yard[1], V)); assert.equal(s.courts.length, 3);
+  for (const q of [...s.courts, s.sand]) assert.ok(within(mid(q)[0], mid(q)[1], R));
+  for (const q of [s.turf, s.sand, ...s.courts]) assert.ok(!d.trees.some((t: number[]) => within(t[0], t[1], q)) && !d.buildings.some((b: number[]) => within(b[2], b[3], q)));
+});
+
+test("every room of every home has its own place, matching the drawn fixtures", () => {
+  const over = (a: number[], b: number[]) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+  for (const key of ["typical", "refuge"] as const) for (const [u, plan] of Object.entries<any>(plans[key].units)) {
+    plan.rooms.forEach((a: any, i: number) => plan.rooms.slice(i + 1).forEach((b: any) => assert.ok(over(a.r, b.r) < 0.3, `${key} ${u}: ${a.name} and ${b.name} share a spot`)));
+    for (const f of plans[key].furniture as any[]) { const kind = ({ bed: "BED", hob: "KITCHEN", wc: "TOILET", sofa: "LIVING" } as Record<string, string>)[f.k]; if (f.u !== u || !kind) continue;
+      const size = (f.r[2] - f.r[0]) * (f.r[3] - f.r[1]); assert.ok(plan.rooms.some((r: any) => r.name === kind && over(r.r, f.r) > size * 0.7), `${key} ${u}: ${f.k} is not in a ${kind}`); }
+  }
+});
+
+test("podium columns stay clear of the pool, courts and planting", () => {
+  const within = (x: number, y: number, r: number[][]) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > y !== r[j][1] > y && x < ((r[j][0] - r[i][0]) * (y - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
+  const a = plans.amenity as any; assert.ok(a.towerColumns.length >= 20);
+  for (const c of a.towerColumns) { for (const [x, y] of c) { assert.ok(within(x, y, a.outline)); for (const z of Object.values<any>(a.zones)) assert.ok(!within(x, y, z)); } for (const [x, y] of a.trees) assert.ok(!within(x, y, c)); }
+});
+
+test("Shop 11 is walled on its west and north sides", () => {
+  const inRing = (x: number, y: number, r: number[][]) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > y !== r[j][1] > y && x < ((r[j][0] - r[i][0]) * (y - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
+  const wall = (x: number, y: number) => plans.ground.walls.some((w: number[][][]) => inRing(x, y, w[0]) && !w.slice(1).some((h) => inRing(x, y, h)));
+  for (let y = -17; y < -2; y += 1) assert.ok(wall(-14.57, y), `west wall at ${y}`);
+  for (let x = -14; x < 5; x += 1) assert.ok(wall(x, -1.45), `north wall at ${x}`);
+});

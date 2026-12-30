@@ -6,6 +6,7 @@ import { tree } from "./interiors";
 import { amphitheatre } from "./amphitheatre";
 import { fuelStation } from "./fuelStation";
 import { PARK_GROUND, parkPlanting, parkStructures, type ParkData } from "./centralPark";
+import { paintGrounds, schoolFittings, type SchoolGrounds } from "./schoolGrounds";
 import type { Materials } from "./materials";
 
 /** Real context around the plot, prepared by tools/osm/build.py. Coordinates are flat [x, y, x, y…] metres in the CAD frame. */
@@ -13,6 +14,7 @@ interface Grid { x0: number; y0: number; step: number; rows: number[][] }
 interface Data {
   hills: Grid; patches: Grid[]; falls: number[][]; streams: number[][]; river: number[][]; walks: number[][]; concrete: number[][]; corner: { tiers: number[][]; stage: number[]; round: number[]; gate: number[] }; bush: [number, number][]; buildings: number[][]; roads: number[][]; paths: number[][]; rail: number[][];
   stations: number[][]; water: number[][]; wetland: number[][]; park: number[][]; open: number[][]; golf: number[][]; sand: number[][]; trees: [number, number][]; pines: [number, number][]; temple: [number, number, number]; amph: [number, number, number]; centralPark: ParkData;
+  schools: SchoolGrounds;
 }
 let pending: Promise<Data> | null = null;
 export const loadSurroundings = () => (pending ??= fetch("/data/surroundings.json").then((r) => { if (!r.ok) throw new Error(`surroundings ${r.status}`); return r.json() as Promise<Data>; }).catch((e) => { pending = null; throw e; }));
@@ -48,7 +50,7 @@ class Tris {
   }
 }
 const col = (c: string) => new THREE.Color(c);
-const WALLS = ["#e9e1d1", "#dcd5c8", "#e6d3b8", "#d9cfc4", "#efe8dc", "#d3d0c9", "#e2c9b0", "#cfd4d2"].map(col), SCHOOL = col("#d99a5b"), ROOF = col("#c4beb2");
+const WALLS = ["#e9e1d1", "#dcd5c8", "#e6d3b8", "#d9cfc4", "#efe8dc", "#d3d0c9", "#e2c9b0", "#cfd4d2"].map(col), SCHOOL = col("#d99a5b"), ROOF = col("#c4beb2"), TILE = col("#b8674a");
 
 /** Curved temple spire with its gold finial. */
 function spire(p: Parts, x: number, y: number, base: number, r: number, h: number, stone: string) {
@@ -149,6 +151,7 @@ export function buildSurroundings(d: Data, M: Materials) {
   d.river.forEach((q) => land.strip(pairs(q, 1), q[0] + 5, G, col("#7d8a58"))); paint(d.water, "#4f8ea6"); d.river.forEach((q) => land.strip(pairs(q, 1), q[0], G, col("#4f8ea6")));
   d.centralPark.trails.forEach((q) => land.strip(pairs(q), 4.6, G, col("#c2a185")));
   d.paths.forEach((q) => land.strip(pairs(q), 3, G, col("#cfc5ad"), false));
+  paintGrounds(d.schools, (r, c) => land.fill(pairs(r), G, col(c)), (r, w, c) => land.strip(pairs(r), w, G, col(c), false));
   const edge = col("#b8b1a2"), tar = col("#55575a"), main = col("#4c4e51"), dash = col("#d2cdbf");
   d.roads.forEach((q) => land.strip(pairs(q, 1), q[0] + 3.4, G, edge));
   d.roads.forEach((q) => land.strip(pairs(q, 1), q[0], G, q[0] > 8 ? main : tar));
@@ -215,14 +218,24 @@ export function buildSurroundings(d: Data, M: Materials) {
   // Buildings: walls share one window texture, 13 m per repeat
   const near = { w: new Tris(), r: new Tris() }, far = { w: new Tris(), r: new Tris() };
   d.buildings.forEach((q, n) => {
-    const h = q[0], r = pairs(q, 2), t = r.some(([x, y]) => Math.hypot(x, y) < 110) ? near : far, c = q[1] ? SCHOOL : WALLS[(hash(n, 3) * WALLS.length) | 0], base = height(r[0][0], r[0][1]) - 0.3;
-    let s = hash(n, 1) * 13;
-    r.forEach(([x, y], i) => {
+    const h = q[0], r = pairs(q, 2), t = r.some(([x, y]) => Math.hypot(x, y) < 110) ? near : far, low = q[1] > 1, c = q[1] === 1 ? SCHOOL : WALLS[(hash(n, 3) * WALLS.length) | 0], base = height(r[0][0], r[0][1]) - 0.3;
+    // Bungalows (2, or 3 with a red roof): two floors, and a smaller set-back room when they have a third
+    const cx = r.reduce((k, p) => k + p[0], 0) / r.length, cy = r.reduce((k, p) => k + p[1], 0) / r.length, roof = q[1] === 3 ? TILE : ROOF.clone().lerp(c, 0.45);
+    const block = (r: [number, number][], base: number, h: number) => { let s = hash(n, 1) * 13; r.forEach(([x, y], i) => {
       const [u, v] = r[(i + 1) % r.length], e = s + Math.hypot(u - x, v - y), T = base + h, a = 0, b = h; // canvas textures repeat by metre through the material
       t.w.v(x, base, y, c, s, a); t.w.v(u, base, v, c, e, a); t.w.v(u, T, v, c, e, b); t.w.v(x, base, y, c, s, a); t.w.v(u, T, v, c, e, b); t.w.v(x, T, y, c, s, b); s = e;
-    });
-    t.r.fill(r, base + h, ROOF.clone().lerp(c, 0.45));
+    }); t.r.fill(r, base + h, roof); };
+    block(r, base, low ? 7 : h);
+    if (low && h > 7) block(r.map(([x, y]): [number, number] => [cx + (x - cx) * 0.62, cy + (y - cy) * 0.62]), base + 7, h - 7);
   });
+  { // Vishwajyot International School: a square block around a round courtyard
+    const r = pairs(d.schools.quad), [cx, cy, R] = d.schools.yard, h = 14, N = 72, wall = (a: number[], b: number[], s: number) => { const e = s + Math.hypot(b[0] - a[0], b[1] - a[1]); for (const [p, H, u, v] of [[a, 0, s, 0], [b, 0, e, 0], [b, h, e, h], [a, 0, s, 0], [b, h, e, h], [a, h, s, h]] as [number[], number, number, number][]) near.w.v(p[0], H - 0.3, p[1], SCHOOL, u, v); return e; };
+    let s = 0; r.forEach((p, i) => { s = wall(p, r[(i + 1) % r.length], s); });
+    const rim = (i: number) => [cx + Math.cos((i / N) * Math.PI * 2) * R, cy + Math.sin((i / N) * Math.PI * 2) * R]; s = 0;
+    for (let i = 0; i < N; i++) s = wall(rim(i + 1), rim(i), s); // faces the courtyard
+    const roof = ROOF.clone().lerp(SCHOOL, 0.45), pts = r.map(([x, y]) => new THREE.Vector2(x, y)), hole = Array.from({ length: N }, (_, i) => new THREE.Vector2(...(rim(N - i) as [number, number]))), all = [...pts, ...hole];
+    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(pts, [hole])) for (const i of THREE.ShapeUtils.area([all[a], all[b], all[c]]) > 0 ? [a, b, c] : [a, c, b]) near.r.v(all[i].x, h - 0.3, all[i].y, roof);
+  }
   for (const [t, cast] of [[near, true], [far, false]] as const) { add(t.w.build(), M.city, 0, cast); add(t.r.build(), M.roof, 0, cast); }
 
   // Elevated metro line and its stations
@@ -249,6 +262,7 @@ export function buildSurroundings(d: Data, M: Materials) {
   ["#3f6b38", "#547f40"].forEach((c, k) => plant(new Parts().add(new THREE.IcosahedronGeometry(3.4, 0).translate(0, 2.6, 0), c).build(), d.bush.filter((_, i) => i % 2 === k), 1.21));
   ["#2f5a37", "#3b6b3f"].forEach((c, k) => plant(pine(c), d.pines.filter((_, i) => i % 2 === k), 1.21));
   g.add(fuelStation(M.roof)); g.add(parkPlanting(d.centralPark, M.crown)); add(parkStructures(d.centralPark), M.roof).position.y = -0.3;
+  add(schoolFittings(d.schools), M.roof);
   const amph = add(amphitheatre(), M.roof, 0, true); amph.position.set(d.amph[0], -0.3, -d.amph[1]); amph.rotation.y = d.amph[2];
   const iskcon = add(temple(), M.roof); iskcon.position.set(d.temple[0], -0.3, -d.temple[1]); iskcon.rotation.y = d.temple[2];
 
