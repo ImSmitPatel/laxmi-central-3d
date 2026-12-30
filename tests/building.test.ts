@@ -44,7 +44,7 @@ test("enquiry validation", () => {
 });
 test("surroundings line up with the plot and keep it clear", () => {
   const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")), d = read("../public/data/surroundings.json"), l = read("../src/data/landmarks.json");
-  assert.equal(l.length, 17); assert.ok(d.buildings.length > 2500); assert.ok(d.rail.length > 0);
+  assert.equal(l.length, 18); assert.ok(d.buildings.length > 2500); assert.ok(d.rail.length > 0);
   for (const b of d.buildings) for (let i = 2; i < b.length; i += 2) assert.ok(!(Math.abs(b[i]) < 25 && Math.abs(b[i + 1]) < 20), "building inside the plot");
   const inside = (x: number, y: number, r: number[]) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > y !== r[j + 1] > y && x < ((r[j] - r[i]) * (y - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
   const golf = l.find((x: any) => x.kind === "Golf");
@@ -56,6 +56,9 @@ test("surroundings line up with the plot and keep it clear", () => {
   assert.ok(!d.buildings.some((b: number[]) => inside(b[2], b[3], p25.ring)), "temporary structure left on the proposed park");
   assert.ok(d.concrete.length >= 7 && !d.trees.some((t: number[]) => d.concrete.some((q: number[]) => inside(t[0], t[1], q))), "tree on a concreted C+R plot");
   assert.ok(!d.buildings.some((b: number[]) => Math.hypot(b[2] - d.amph[0], b[3] - d.amph[1]) < 90), "block building left on the amphitheatre");
+  assert.ok(!d.buildings.some((b: number[]) => b[2] > -960 && b[2] < -735 && b[3] > 660 && b[3] < 990), "temporary material yard is back");
+  const turn = (q: number[]) => { let s = 0; for (let i = 0, j = q.length - 2; i < q.length; j = i, i += 2) s += q[j] * q[i + 1] - q[i] * q[j + 1]; return s; };
+  assert.deepEqual(d.buildings.filter((b: number[]) => turn(b.slice(2)) <= 0).length, 0, "building drawn inside out");
   const cp = d.centralPark, pond = d.water.at(-1);
   assert.ok(cp.trees.length > 1500 && !cp.trees.some((t: number[]) => inside(t[0], t[1], pond) || Math.hypot(t[0] - d.amph[0], t[1] - d.amph[1]) < 28), "Central Park planting is thin or stands in the pond or on the stage");
   const away = (id: string) => l.find((x: any) => x.id === id).at;
@@ -102,6 +105,16 @@ test("school grounds: Vishwajyot is listed, Sector 20 park is not, and nothing s
   assert.ok(within(mid(s.turf)[0], mid(s.turf)[1], V) && within(s.yard[0], s.yard[1], V)); assert.equal(s.courts.length, 3);
   for (const q of [...s.courts, s.sand]) assert.ok(within(mid(q)[0], mid(q)[1], R));
   for (const q of [s.turf, s.sand, ...s.courts]) assert.ok(!d.trees.some((t: number[]) => within(t[0], t[1], q)) && !d.buildings.some((b: number[]) => within(b[2], b[3], q)));
+});
+
+test("Tata Hospital campus is listed, built up and kept clear of its courts and the road", () => {
+  const d = JSON.parse(readFileSync(new URL("../public/data/surroundings.json", import.meta.url), "utf8")), t = JSON.parse(readFileSync(new URL("../src/data/landmarks.json", import.meta.url), "utf8")).find((x: any) => x.kind === "Hospital");
+  const within = (x: number, y: number, r: number[]) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > y !== r[j + 1] > y && x < ((r[j] - r[i]) * (y - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
+  assert.ok(within(t.at[0], t.at[1], t.ring) && t.dist > 1800 && t.dist < 2400);
+  const own = d.buildings.filter((b: number[]) => b[1] > 3); assert.ok(own.length >= 35);
+  for (const b of own) for (let i = 2; i < b.length; i += 2) assert.ok(within(b[i], b[i + 1], t.ring), "hospital building outside its campus");
+  const inside = d.trees.filter((q: number[]) => within(q[0], q[1], t.ring)); assert.ok(inside.length > 500);
+  for (const q of [...d.hospital.courts, d.hospital.field, ...own.map((b: number[]) => b.slice(2))]) assert.ok(!inside.some((p: number[]) => within(p[0], p[1], q)), "tree on a court or building");
 });
 
 test("every room of every home has its own place, matching the drawn fixtures", () => {

@@ -59,10 +59,14 @@ temple_built = Polygon([temple_xy(*q) for q in ((-68, -22), (68, -22), (68, 103)
 temple_land = Polygon([temple_xy(*q) for q in ((-71, -26), (71, -26), (71, 138), (-71, 138))])
 # Central Park amphitheatre, drawn as a model from the client's satellite image. AMPH: centre of its round forecourt and the way the stage is turned
 AMPH = (-1231.5, 617.5, math.radians(ROT - 13.4))
+# Tata Memorial Centre campus (ACTREC), marked by the client and traced from satellite imagery
+HO = json.load(open(os.path.join(os.path.dirname(__file__), 'hospital.json'))); HO.pop('about')
+flatpoly = lambda r: Polygon(list(zip(r[::2], r[1::2]))).buffer(0)
+campus = flatpoly(HO['ring'])
 def ground(x, y): # the built-up plain is treated as level; only the hills rise
     e = elev(*back(x, y)) - 26
     if x >= -900: return 0.0
-    return max(0.0, e) * min(1.0, max(0.0, course.distance(Point(x, y)) - 70) / 260)   # the course itself is laid out level
+    return max(0.0, e) * min(1.0, max(0.0, course.distance(Point(x, y)) - 70) / 260) * min(1.0, max(0.0, campus.distance(Point(x, y)) - 85) / 180)   # the course and the hospital campus are laid out level
 STEP = 60; GX, GY = (-4320, 2400), (-2700, 2700)
 hills = [[round(ground(x, y)) for x in range(GX[0], GX[1] + 1, STEP) if x <= -900 + STEP] for y in range(GY[0], GY[1] + 1, STEP)]
 
@@ -116,6 +120,39 @@ streams = [[5, *xy([q for q in way(1152273613) if q[0] < A0 - 25] + [(A0 - 6, 84
     [4, *xy([q for q in valley if -3300 < q[0] < S0 - 25] + [(S0 - 6, -157)])]]
 print('drops m', [round(surface(p, a, y) - surface(p, b, y)) for p, a, b, y in ((twin, A0, L1, 830), (twin, R0, R1, 938), (single, S0, S1, -157))])
 
+# The road along the south edge of the golf course is cut into the hill. Heights of the cut face were read off Street View (March 2026, and
+# December 2021 for the track beyond the course): [metres along the road, height of the face]. It is a sheer rock wall where tall, a grassy bank where low.
+hillroad = LineString(way(341997482)[::-1] + way(1061212417)[1:] + way(1151639958)[::-1][1:]); PAVED = 485
+CUT = [(0, .5), (50, 1.8), (105, 2.5), (160, 2.4), (188, 5.5), (215, 7.5), (245, 7), (270, 6), (300, 4.5), (325, 3.4), (350, 5), (372, 5), (395, 2.6), (435, 1.1), (470, .7), (560, 1.3), (600, 3), (655, 2), (700, 4.5), (725, 4.5), (765, 3.4), (820, 2), (875, 3.5), (930, 2), (1010, .5)]
+face_h = lambda d: float(np.interp(d, *zip(*CUT)))
+def road_at(d, reach=14): # point on the road and the direction square to it, towards the hill
+    p, a, b = (np.array(hillroad.interpolate(min(hillroad.length, max(0, q))).coords[0]) for q in (d, d - reach, d + reach)); t = (b - a) / np.hypot(*(b - a)); n = np.array([-t[1], t[0]])
+    return p, n
+if road_at(300)[1][1] > 0: _ra = road_at; road_at = lambda d, reach=14: (lambda p, n: (p, -n))(*_ra(d, reach))
+in_grid = lambda p, x, y: p['x0'] <= x < p['x0'] + p['step'] * (len(p['rows'][0]) - 1) and p['y0'] <= y < p['y0'] + p['step'] * (len(p['rows']) - 1)
+before = lambda x, y: surface(single, x, y) if in_grid(single, x, y) else coarse(x, y)
+SD = np.arange(0, hillroad.length, 4.0); lvl = []
+for d in SD: p, n = road_at(d); lvl.append(0 if d < 470 else before(*p) + .4 if d < 850 else max(before(*p), before(*(p + n * 8))) + .4)
+G9 = np.exp(-(np.arange(-9, 10) / 4.5) ** 2); lvl = np.convolve(np.pad(lvl, 9, mode='edge'), G9 / G9.sum(), 'valid'); lvl[SD < 430] = 0; level = lambda d: float(np.interp(d, SD, lvl))
+real = lambda x, y: elev(*back(x, y)) - 26
+smooth = lambda a, b, v: (lambda t: t * t * (3 - 2 * t))(min(1, max(0, (v - a) / (b - a))))
+CX, CY, CS = (-2580, -1800), (-780, -120), 6
+def slope(x, y, uphill=False): # hillside once the road is cut: a level shelf, the face, then the real slope above it
+    q = Point(x, y); d = hillroad.project(q); p, n = road_at(d, 25); off = q.distance(hillroad) * (1 if np.dot((x - p[0], y - p[1]), n) > 0 else -1); c = coarse(x, y); L = level(d)
+    if uphill: off = max(off, 14)
+    if off < 14: v = (c if off < -18 or L < .3 else min(c, L - 1.2)) if off < 0 else (0 if L < .3 else L - 1.2)
+    else: top = L + face_h(d); v = max(top, real(x, y) + (top - real(*(p + n * 14))) * (1 - smooth(14, 150, off)))
+    return c + (v - c) * min(1, max(0, min(x - CX[0], CX[1] - x, y - CY[0], CY[1] - y)) / 60)
+bench = dict(earth=1, x0=CX[0], y0=CY[0], step=CS, rows=[[round(slope(x, y), 1) for x in range(CX[0], CX[1] + 1, CS)] for y in range(CY[0], CY[1] + 1, CS)])
+def drawn(x, y):
+    if not in_grid(bench, x, y): return before(x, y)
+    u, v = (x - CX[0]) / CS, (y - CY[0]) / CS; i, j = int(u), int(v); a, b = u - i, v - j; r = bench['rows']
+    return (r[j][i] * (1 - a) + r[j][i + 1] * a) * (1 - b) + (r[j + 1][i] * (1 - a) + r[j + 1][i + 1] * a) * b
+hillway = [] # every 4 m: x, y, direction to the hill, road level, face height, ground 14, 19 and 24 m in, ground 20 m out on the golf side
+for d in SD:
+    p, n = road_at(d); L, H = level(d), face_h(d); g = [max(L + H, slope(*(p + n * o), True) if in_grid(bench, *(p + n * o)) else before(*(p + n * o))) + .25 for o in (14, 19, 24)]
+    hillway.append([round(float(v), 2) for v in (*p, *n, L, H, *g, 0 if L < .3 else drawn(*(p - n * 20)) + .1)])
+
 # --- Geometry
 tag = lambda e, k: e.get('tags', {}).get(k)
 def poly(e):
@@ -142,7 +179,7 @@ landmarks = [ # screenshot pins; polygon and building emphasis come from the mat
     ('Pandavkada Waterfalls', 'Waterfall', (-3035, 885), None), ('Driving Range Waterfall', 'Waterfall', (S0, -157), None), ('BD Somani International School', 'School', T(73.07789, 19.05700), None),
     ('Ramsheth Thakur Public School', 'School', T(73.07652, 19.05187), 'Ramsheth Thakur Public School'), ('Vishwajyot International School', 'School', tuple(SC['yard'][:2]), '@vishwajyot'),
     ('Sector 19 Playground', 'Park', T(73.07680, 19.05037), '@playground'), ('Children’s Park, Sector 19', 'Park', T(73.07655, 19.04838), '@children'),
-    ('Sanjivani International School', 'School', T(73.08097, 19.04807), 'Sanjivani International School'), ('Bharat Petroleum CNG Station', 'Fuel', (-4, 54), None), ('Central Park metro station', 'Metro', T(73.07600, 19.05361), None)]
+    ('Sanjivani International School', 'School', T(73.08097, 19.04807), 'Sanjivani International School'), ('Tata Hospital (ACTREC)', 'Hospital', None, '@tata'), ('Bharat Petroleum CNG Station', 'Fuel', (-4, 54), None), ('Central Park metro station', 'Metro', T(73.07600, 19.05361), None)]
 named = {}
 for e in els:
     if tag(e, 'name') and not tag(e, 'highway'):
@@ -151,7 +188,7 @@ for e in els:
 # Two places the client outlined on satellite imagery. The children's park is an unnamed park on the map;
 # the playground is not mapped, but its outline is the street block around it, less the road width.
 named['@children'] = poly(next(e for e in els if e['id'] == 363690211))
-named['@iskcon'] = temple_land
+named['@iskcon'] = temple_land; named['@tata'] = campus
 # Areas the client's sector plan marks as proposed. They are drawn only up to today's road edges.
 SHEET = json.load(open(os.path.join(os.path.dirname(__file__), 'plan.json'))); CORNER = SHEET.pop('corner'); S23 = SHEET.pop('sector23'); SHEET.pop('about')
 shape = lambda q: Polygon(list(zip(q[0][::2], q[0][1::2])), [list(zip(h[::2], h[1::2])) for h in q[1:]]).buffer(0)
@@ -301,6 +338,18 @@ print('Central Park: trees', len(CP['trees']), 'scrub', len(CP['scrub']), 'walks
 poly3 = lambda r: Polygon(list(zip(r[::2], r[1::2]))).buffer(0); SC['courts'] = [ring(poly(next(e for e in els if e['id'] == n)), .1, 10) for n in (342022606, 342022607, 342022612)]
 yards = unary_union([poly3(SC[k]) for k in ('turf', 'sand', 'apron')] + [poly3(q).buffer(1) for q in SC['courts']]); solidb = unary_union([p for _, p in blds if p.distance(yards) < 150]).buffer(1.5)
 trees = [t for t in trees if not yards.buffer(3).contains(Point(t)) and not named['@vishwajyot'].contains(Point(t))] + [t for t in SC.pop('trees') if not yards.buffer(.5).union(solidb).union(tarmac).contains(Point(t))]
+# Hospital campus: the traced buildings take the place of the few mapped ones, so the others keep their colours
+land = max(parts(campus.difference(tarmac)), key=lambda q: q.area); HO['ring'] = ring(land, .5)
+YARD = box(-960, 660, -735, 990) # north of Central Park Road: temporary sheds for building material, since removed (client)
+stale = [i for i, q in enumerate(B) if YARD.contains(flatpoly(q[2:]).centroid)]; assert len(stale) == 8, stale
+bare = [r for r in open_ if YARD.buffer(20).contains(flatpoly(r))]; assert len(bare) == 1; open_.remove(bare[0]); park.append(bare[0])
+sow = np.random.default_rng(23); lot = flatpoly(bare[0]).buffer(-8); trees += [[round(x), round(y)] for x, y in zip(sow.uniform(-859, -745, 26), sow.uniform(647, 985, 26)) if lot.contains(Point(x, y))]
+slots = sorted(stale + [i for i, q in enumerate(B) if campus.contains(flatpoly(q[2:]).centroid)]); blocks = [[h, 4 if k == 'r' else 5, *ring(flatpoly(q), .1, 10)] for h, k, *q in HO.pop('buildings')]   # ring() turns outlines anticlockwise, so walls face out
+print('hospital:', len(slots), 'mapped buildings and yard sheds make way for', len(blocks)); assert len(slots) <= len(blocks)
+for i, q in zip(slots, blocks): B[i] = q
+B += blocks[len(slots):]; shut = unary_union([flatpoly(q[2:]).buffer(2) for q in blocks] + [flatpoly(q).buffer(1) for q in HO['courts'] + [HO['field'], HO['lawn']]] + [LineString(list(zip(q[::2], q[1::2]))).buffer(4.5) for q in HO['drives']])
+trees = [t for t in trees if not campus.contains(Point(t))] + [t for t in HO.pop('trees') if land.buffer(-4).contains(Point(t)) and not shut.contains(Point(t))]
+next(m for m in marks if m['kind'] == 'Hospital')['ring'] = HO['ring']
 bush = [] # hillside greenery around the falls, kept off rock and water
 wetline = unary_union([LineString(list(zip(q[1::2], q[2::2]))).buffer(14) for q in streams + river] + [box(q[0], min(q[1::3]) - 12, q[0] + 60, max(q[1::3]) + 12) for q in falls])
 for p, n in ((twin, 520), (single, 480)):
@@ -312,7 +361,12 @@ spread = 0
 while spread < 900: # thinner cover over the other hills, so the falls do not sit in an isolated patch of green
     x, y = rng.uniform(-4000, -2300), rng.uniform(-2400, 2400)
     if ground(x, y) > 14 and not any(p['x0'] <= x <= p['x0'] + FINE * (len(p['rows'][0]) - 1) and p['y0'] <= y <= p['y0'] + FINE * (len(p['rows']) - 1) for p in (twin, single)) and not course.buffer(20).contains(Point(x, y)): bush.append([round(x), round(y)]); spread += 1
-out = dict(source='Map data (c) OpenStreetMap contributors, ODbL. Building heights estimated where the map has none.', hills=dict(x0=GX[0], y0=GY[0], step=STEP, rows=hills), patches=[twin, single], falls=falls, streams=streams, river=river, walks=walks, corner=corner, bush=bush, buildings=B, roads=roads, paths=paths, rail=rail, stations=stations, water=water, wetland=wet, park=park, concrete=concrete, open=open_, golf=golf, sand=sand, trees=trees, pines=pines, schools=SC, centralPark=CP, amph=[AMPH[0], AMPH[1], round(AMPH[2], 4)], temple=[round(TA[0], 1), round(TA[1], 1), round(TANG, 4)])
+for _ in range(620): # woodland on the slope above the road
+    x, y = rng.uniform(-2740, -2000), rng.uniform(-680, -230)
+    if drawn(x, y) > 6 and not wetline.contains(Point(x, y)) and hillroad.distance(Point(x, y)) > 14 and not course.buffer(12).contains(Point(x, y)): bush.append([round(x), round(y)])
+bush = [q for q in bush if hillroad.distance(Point(q)) > 15]
+roads = [q for q in roads if not LineString(list(zip(q[1::2], q[2::2]))).within(hillroad.buffer(5))] # drawn with its cut instead
+out = dict(source='Map data (c) OpenStreetMap contributors, ODbL. Building heights estimated where the map has none.', hills=dict(x0=GX[0], y0=GY[0], step=STEP, rows=hills), patches=[twin, single, bench], falls=falls, streams=streams, hillway=hillway, hospital=HO, river=river, walks=walks, corner=corner, bush=bush, buildings=B, roads=roads, paths=paths, rail=rail, stations=stations, water=water, wetland=wet, park=park, concrete=concrete, open=open_, golf=golf, sand=sand, trees=trees, pines=pines, schools=SC, centralPark=CP, amph=[AMPH[0], AMPH[1], round(AMPH[2], 4)], temple=[round(TA[0], 1), round(TA[1], 1), round(TANG, 4)])
 json.dump(marks, open(os.path.join(ROOT, 'src/data/landmarks.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
 f = os.path.join(ROOT, 'public/data/surroundings.json'); json.dump(out, open(f, 'w'), separators=(',', ':'))
 print({k: len(v) for k, v in out.items() if isinstance(v, list)}, 'hill max', max(map(max, hills)), os.path.getsize(f) // 1024, 'KB')

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { hillRoad } from "./hillRoad";
 import { landmarks } from "@/lib/places";
 import type { Ring } from "@/lib/plans";
 import { box, boxOf, cyl, extrude, flat, hash, Parts } from "./kit";
@@ -10,11 +11,11 @@ import { paintGrounds, schoolFittings, type SchoolGrounds } from "./schoolGround
 import type { Materials } from "./materials";
 
 /** Real context around the plot, prepared by tools/osm/build.py. Coordinates are flat [x, y, x, y…] metres in the CAD frame. */
-interface Grid { x0: number; y0: number; step: number; rows: number[][] }
+interface Grid { earth?: number; x0: number; y0: number; step: number; rows: number[][] }
 interface Data {
-  hills: Grid; patches: Grid[]; falls: number[][]; streams: number[][]; river: number[][]; walks: number[][]; concrete: number[][]; corner: { tiers: number[][]; stage: number[]; round: number[]; gate: number[] }; bush: [number, number][]; buildings: number[][]; roads: number[][]; paths: number[][]; rail: number[][];
+  hills: Grid; patches: Grid[]; falls: number[][]; streams: number[][]; hillway: number[][]; river: number[][]; walks: number[][]; concrete: number[][]; corner: { tiers: number[][]; stage: number[]; round: number[]; gate: number[] }; bush: [number, number][]; buildings: number[][]; roads: number[][]; paths: number[][]; rail: number[][];
   stations: number[][]; water: number[][]; wetland: number[][]; park: number[][]; open: number[][]; golf: number[][]; sand: number[][]; trees: [number, number][]; pines: [number, number][]; temple: [number, number, number]; amph: [number, number, number]; centralPark: ParkData;
-  schools: SchoolGrounds;
+  schools: SchoolGrounds; hospital: { ring: number[]; drives: number[][]; courts: number[][]; field: number[]; lawn: number[] };
 }
 let pending: Promise<Data> | null = null;
 export const loadSurroundings = () => (pending ??= fetch("/data/surroundings.json").then((r) => { if (!r.ok) throw new Error(`surroundings ${r.status}`); return r.json() as Promise<Data>; }).catch((e) => { pending = null; throw e; }));
@@ -50,7 +51,7 @@ class Tris {
   }
 }
 const col = (c: string) => new THREE.Color(c);
-const WALLS = ["#e9e1d1", "#dcd5c8", "#e6d3b8", "#d9cfc4", "#efe8dc", "#d3d0c9", "#e2c9b0", "#cfd4d2"].map(col), SCHOOL = col("#d99a5b"), ROOF = col("#c4beb2"), TILE = col("#b8674a");
+const WALLS = ["#e9e1d1", "#dcd5c8", "#e6d3b8", "#d9cfc4", "#efe8dc", "#d3d0c9", "#e2c9b0", "#cfd4d2"].map(col), SCHOOL = col("#d99a5b"), WARD = ["#efe6d6", "#e8dcc8", "#f3ece0"].map(col), ROOF = col("#c4beb2"), TILE = col("#b8674a");
 
 /** Curved temple spire with its gold finial. */
 function spire(p: Parts, x: number, y: number, base: number, r: number, h: number, stone: string) {
@@ -152,6 +153,11 @@ export function buildSurroundings(d: Data, M: Materials) {
   d.centralPark.trails.forEach((q) => land.strip(pairs(q), 4.6, G, col("#c2a185")));
   d.paths.forEach((q) => land.strip(pairs(q), 3, G, col("#cfc5ad"), false));
   paintGrounds(d.schools, (r, c) => land.fill(pairs(r), G, col(c)), (r, w, c) => land.strip(pairs(r), w, G, col(c), false));
+  { // Tata Hospital campus: wooded ground, inner drives, courts and playing field
+    const h = d.hospital, white = col("#eef0e8"); land.fill(pairs(h.ring), G, col("#7f9a5c")); land.fill(pairs(h.lawn), G, col("#6fa05a")); land.fill(pairs(h.field), G, col("#b39a78"));
+    h.drives.forEach((q) => land.strip(pairs(q), 8, G, col("#c9c1b0"))); h.drives.forEach((q) => land.strip(pairs(q), 5.6, G, col("#66676a")));
+    h.courts.forEach((q) => { const r = pairs(q); land.fill(r, G, col("#5d8a72")); land.strip([...r, r[0]], 0.4, G, white, false); });
+  }
   const edge = col("#b8b1a2"), tar = col("#55575a"), main = col("#4c4e51"), dash = col("#d2cdbf");
   d.roads.forEach((q) => land.strip(pairs(q, 1), q[0] + 3.4, G, edge));
   d.roads.forEach((q) => land.strip(pairs(q, 1), q[0], G, q[0] > 8 ? main : tar));
@@ -173,11 +179,11 @@ export function buildSurroundings(d: Data, M: Materials) {
     for (const k of [0, 1, 2, 0, 2, 3]) { const [a, b] = q[k], h = at(a, b), n = hash(a, b); hill.v(x0 + a * step, h - 0.4, y0 + b * step, (n > 0.72 ? dry : low).clone().lerp(high, Math.min(1, h / 130) * (0.55 + n * 0.45))); }
   }
   // Fine ground at the waterfalls: bare basalt where it is steep, monsoon green elsewhere
-  const moss = col("#6f8f4a"), lush = col("#4f7540"), rock = [col("#4b4548"), col("#565053"), col("#413c40")], rust = col("#6a4a42");
+  const moss = col("#6f8f4a"), lush = col("#4f7540"), rock = [col("#4b4548"), col("#565053"), col("#413c40")], rust = col("#6a4a42"), earth = ["#8b7a50", "#7d7b4c", "#978259"].map(col);
   for (const p of d.patches) for (let j = 0; j + 1 < p.rows.length; j++) for (let i = 0; i + 1 < p.rows[0].length; i++) {
     const q = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]], h = q.map(([a, b]) => p.rows[b][a]), n = hash(i, j); if (h.every((e) => e < 1)) continue;
     const steep = (Math.max(...h) - Math.min(...h)) / p.step, mid = (h[0] + h[2]) / 2, green = moss.clone().lerp(lush, Math.min(1, mid / 150) * 0.8 + n * 0.14);
-    const face = mid > 58 && mid < 74 && n > 0.55 ? rust : rock[Math.floor(mid / 9 + n * 1.4) % 3], c = green.lerp(face, THREE.MathUtils.smoothstep(steep, 1.05, 1.7));
+    const face = p.earth ? earth[Math.floor(n * 3)] : mid > 58 && mid < 74 && n > 0.55 ? rust : rock[Math.floor(mid / 9 + n * 1.4) % 3], c = green.lerp(face, THREE.MathUtils.smoothstep(steep, 1.05, 1.7));
     for (const k of [0, 1, 2, 0, 2, 3]) hill.v(p.x0 + q[k][0] * p.step, h[k] - 0.4, p.y0 + q[k][1] * p.step, c);
   }
   add(hill.build(), M.roof);
@@ -186,10 +192,11 @@ export function buildSurroundings(d: Data, M: Materials) {
   const wet = new Tris(), white = ["#ffffff", "#e6f1f5", "#f6fbfd", "#d5e7ee"].map(col), brook = ["#b4d3dc", "#c6dfe6", "#a6c9d4"].map(col);
   const raised = (x: number, y: number) => d.patches.some((p) => inside(p, x, y)) || [0, 1, 2, 3].some((k) => at(Math.floor((x - x0) / step) + (k & 1), Math.floor((y - y0) / step) + (k >> 1)) >= 3);
   const lay = (q: number[], strands: number, pal: THREE.Color[], up: number, len: number) => {
-    const r = pairs(q, 1), w = q[0];
+    const r = pairs(q, 1), w = q[0], normal = (i: number) => { const a = r[i], b = r[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; };
+    const side = r.map((_, i) => { const u = normal(Math.max(0, i - 1)), v = normal(Math.min(r.length - 2, i)), d = Math.max(0.35, 1 + u[0] * v[0] + u[1] * v[1]); return [(u[0] + v[0]) / d, (u[1] + v[1]) / d]; }); // pieces share their corners at a bend
     for (let i = 0; i + 1 < r.length; i++) {
-      const [a, b] = [r[i], r[i + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, n = Math.max(1, Math.ceil(L / len)), nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L;
-      const pt = (t: number, s: number): [number, number, number] => { const o = (s / strands - 0.5) * w, x = a[0] + (b[0] - a[0]) * t + nx * o, y = a[1] + (b[1] - a[1]) * t + ny * o; return [x, height(x, y) + up, y]; };
+      const [a, b] = [r[i], r[i + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, n = Math.max(1, Math.ceil(L / len)), [s0, s1] = [side[i], side[i + 1]];
+      const pt = (t: number, s: number): [number, number, number] => { const o = (s / strands - 0.5) * w, x = a[0] + (b[0] - a[0]) * t + (s0[0] + (s1[0] - s0[0]) * t) * o, y = a[1] + (b[1] - a[1]) * t + (s0[1] + (s1[1] - s0[1]) * t) * o; return [x, height(x, y) + up, y]; };
       for (let m = 0; m < n; m++) for (let s = 0; s < strands; s++) {
         const f = (m + 0.5) / n; if (!raised(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f)) continue; // level ground is painted instead
         const c = pal[Math.floor(hash(s + i, m + i * 7) * pal.length)], A = pt(m / n, s), B = pt((m + 1) / n, s), C = pt((m + 1) / n, s + 1), D = pt(m / n, s + 1);
@@ -199,6 +206,9 @@ export function buildSurroundings(d: Data, M: Materials) {
   };
   d.river.forEach((q) => lay(q, 2, ["#4f8ea6", "#5998af", "#64a1b7"].map(col), 0.7, 6));
   d.streams.forEach((q) => lay(q, 2, brook, 0.7, 6));
+  // roads that climb the foot of the hills
+  d.roads.forEach((q) => { lay([q[0] + 3.4, ...q.slice(1)], 2, [edge], 0.8, 5); lay(q, 2, [q[0] > 8 ? main : tar], 1.1, 5); });
+  const lamps = new Parts(); hillRoad(d.hillway, wet, lamps); add(lamps.build(), M.roof);
   for (const q of d.falls) { // walk down the cliff by height and find the rock face at each step
     const pts: number[][] = []; for (let i = 1; i + 2 < q.length; i += 3) pts.push(q.slice(i, i + 3));
     const face = (y: number, h: number) => { let x = q[0]; while (x < q[0] + 90 && height(x + 0.5, y) > h) x += 0.5; return x + 1.8; };
@@ -218,9 +228,9 @@ export function buildSurroundings(d: Data, M: Materials) {
   // Buildings: walls share one window texture, 13 m per repeat
   const near = { w: new Tris(), r: new Tris() }, far = { w: new Tris(), r: new Tris() };
   d.buildings.forEach((q, n) => {
-    const h = q[0], r = pairs(q, 2), t = r.some(([x, y]) => Math.hypot(x, y) < 110) ? near : far, low = q[1] > 1, c = q[1] === 1 ? SCHOOL : WALLS[(hash(n, 3) * WALLS.length) | 0], base = height(r[0][0], r[0][1]) - 0.3;
+    const h = q[0], r = pairs(q, 2), t = r.some(([x, y]) => Math.hypot(x, y) < 110) ? near : far, low = q[1] === 2 || q[1] === 3, c = q[1] === 1 ? SCHOOL : q[1] > 3 ? WARD[n % 3] : WALLS[(hash(n, 3) * WALLS.length) | 0], base = height(r[0][0], r[0][1]) - 0.3;
     // Bungalows (2, or 3 with a red roof): two floors, and a smaller set-back room when they have a third
-    const cx = r.reduce((k, p) => k + p[0], 0) / r.length, cy = r.reduce((k, p) => k + p[1], 0) / r.length, roof = q[1] === 3 ? TILE : ROOF.clone().lerp(c, 0.45);
+    const cx = r.reduce((k, p) => k + p[0], 0) / r.length, cy = r.reduce((k, p) => k + p[1], 0) / r.length, roof = q[1] === 3 || q[1] === 4 ? TILE : ROOF.clone().lerp(c, 0.45);
     const block = (r: [number, number][], base: number, h: number) => { let s = hash(n, 1) * 13; r.forEach(([x, y], i) => {
       const [u, v] = r[(i + 1) % r.length], e = s + Math.hypot(u - x, v - y), T = base + h, a = 0, b = h; // canvas textures repeat by metre through the material
       t.w.v(x, base, y, c, s, a); t.w.v(u, base, v, c, e, a); t.w.v(u, T, v, c, e, b); t.w.v(x, base, y, c, s, a); t.w.v(u, T, v, c, e, b); t.w.v(x, T, y, c, s, b); s = e;

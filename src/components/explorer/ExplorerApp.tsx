@@ -26,7 +26,7 @@ const hasWebGL = () => { try { return !!document.createElement("canvas").getCont
 export function ExplorerApp() {
   const s = useExplorer(), show = useEnquiry((x) => x.show), ask = useDownload((x) => x.ask);
   const root = useRef<HTMLDivElement>(null), svg = useRef<SVGSVGElement>(null);
-  const [ready, setReady] = useState(false), [fail, setFail] = useState(false), [checked, setChecked] = useState(false), [sheet, setSheet] = useState(false), [find, setFind] = useState(false), [full, setFull] = useState(false);
+  const [ready, setReady] = useState(false), [fail, setFail] = useState(false), [checked, setChecked] = useState(false), [sheet, setSheet] = useState(false), [folded, setFolded] = useState(false), [find, setFind] = useState(false), [full, setFull] = useState(false);
   const l = s.level ? levelById.get(s.level)! : null, u = s.unit ? unitById.get(s.unit) : undefined, shop = s.unit?.startsWith("S") ? shops.find((x) => x.id === s.unit) : undefined;
   const residential = l?.category === "typical" || l?.category === "refuge";
   const depth = useRef<string>("building");
@@ -66,6 +66,7 @@ export function ExplorerApp() {
   const fullscreen = async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else await root.current?.requestFullscreen(); } catch { /* not offered on some phones */ } };
   const present = async () => { const on = !s.presenting; s.set({ presenting: on }); try { if (on && !document.fullscreenElement) await root.current?.requestFullscreen(); else if (!on && document.fullscreenElement) await document.exitFullscreen(); } catch { /* the page-filling layout still applies */ } };
   const plan2d = (s.flat || fail) && l && s.view !== "building";
+  const title = u && s.view !== "building" ? `Apartment ${u.id}` : shop ? `Shop ${shop.number}` : l ? l.name : site.name;
   // on phones the panel stays closed over a floor or home, and opens when there is a choice to act on
   useEffect(() => { setSheet(s.view === "building" ? !!s.level : s.view === "floor" && !!s.unit); }, [s.view, s.level, s.unit]);
   const pickLevel = (id: string) => { if (s.view === "building" && !fail) s.selectLevel(id === s.level ? null : id); else s.openFloor(id); };
@@ -96,13 +97,13 @@ export function ExplorerApp() {
       {find && <Finder close={() => setFind(false)} />}
 
       {/* Information panel */}
-      <aside aria-label="Details" className={`glass absolute inset-x-3 bottom-[7.4rem] z-20 md:inset-x-auto md:bottom-auto md:right-3 md:top-20 ${s.presenting ? "md:w-[27rem] md:text-lg" : "md:w-80"} md:max-h-[calc(100%-10rem)] md:overflow-y-auto`}>
-        <button className="flex w-full cursor-pointer items-center justify-between px-4 py-2.5 text-left md:hidden" aria-expanded={sheet} onClick={() => setSheet(!sheet)}><span className="font-display text-xl">{u && s.view !== "building" ? `Apartment ${u.id}` : shop ? `Shop ${shop.number}` : l ? l.name : site.name}</span><Icon name={sheet ? "down" : "up"} /></button>
-        <div className={`${sheet ? "block" : "hidden"} max-h-[34dvh] overflow-y-auto px-4 pb-4 md:block md:max-h-none md:p-5`} aria-live="polite">
+      <aside aria-label="Details" className={`glass absolute inset-x-3 bottom-[7.4rem] z-20 md:inset-x-auto md:bottom-auto md:right-3 md:top-20 md:flex md:max-h-[calc(100%-10rem)] md:flex-col ${s.presenting ? "md:text-lg" : ""} ${folded ? "" : s.presenting ? "md:w-[27rem]" : "md:w-80"}`}>
+        <button className="flex w-full cursor-pointer items-center justify-between px-4 py-2.5 text-left md:hidden" aria-expanded={sheet} onClick={() => setSheet(!sheet)}><span className="font-display text-xl">{title}</span><Icon name={sheet ? "down" : "up"} /></button>
+        <h2 className="hidden shrink-0 md:block"><button className="group flex w-full cursor-pointer items-center justify-between gap-4 py-2 pr-2 pl-5 text-left text-3xl" aria-expanded={!folded} aria-controls="explorer-details" title={folded ? "Show details" : "Collapse"} onClick={() => setFolded(!folded)}>{title}<span className="grid size-11 shrink-0 place-items-center border border-emerald-700 group-hover:bg-emerald-700"><Icon name={folded ? "down" : "up"} /></span></button></h2>
+        <div id="explorer-details" className={`${sheet ? "block" : "hidden"} max-h-[34dvh] overflow-y-auto px-4 pb-4 ${folded ? "md:hidden" : "md:block"} md:max-h-none md:min-h-0 md:px-5 md:pb-5`} aria-live="polite">
           {u && s.view !== "building" ? (
             <>
-              <h2 className="hidden text-3xl md:block">Apartment {u.id}</h2>
-              <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[.9em] md:mt-3"><dt className="text-emerald-200">Layout</dt><dd>{u.layout}</dd><dt className="text-emerald-200">Floor</dt><dd>{l!.name}</dd><dt className="text-emerald-200">Outlook</dt><dd>{u.outlook.join(", ")}</dd><dt className="text-emerald-200">Area</dt><dd>{areaNote}</dd></dl>
+              <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[.9em]"><dt className="text-emerald-200">Layout</dt><dd>{u.layout}</dd><dt className="text-emerald-200">Floor</dt><dd>{l!.name}</dd><dt className="text-emerald-200">Outlook</dt><dd>{u.outlook.join(", ")}</dd><dt className="text-emerald-200">Area</dt><dd>{areaNote}</dd></dl>
               {s.view === "floor" ? <button className="btn btn-gold mt-4 w-full" onClick={() => s.openUnit(u.id)}>Explore apartment</button> : flags.showRoomDimensions && (
                 <details className="mt-4" open={!s.presenting ? undefined : true}><summary className="cursor-pointer py-1 text-sm font-semibold">Room sizes</summary><table className="mt-1 w-full text-[.85em]"><tbody>{roomList(residentialPlan(l!), u.suffix, u.bhk).map((r, i) => <tr key={i} className="border-t border-emerald-800"><th scope="row" className="py-1 text-left font-normal">{r.label}</th><td className="text-right tabular-nums">{metres(r.dim)}</td></tr>)}</tbody></table></details>
               )}
@@ -110,10 +111,9 @@ export function ExplorerApp() {
               <p className="mt-3 text-[.76rem] leading-snug text-emerald-200">Furniture and finishes are illustrative. Shown for exploration; ask us about availability.</p>
             </>
           ) : shop ? (
-            <><h2 className="hidden text-3xl md:block">Shop {shop.number}</h2><p className="mt-1 text-[.9em]">Ground floor commercial unit. {areaNote}</p><button className="btn btn-gold mt-4 w-full" onClick={() => show("commercial", { level: "G", unit: shop.id })}>Enquire about this shop</button></>
+            <><p className="mt-1 text-[.9em]">Ground floor commercial unit. {areaNote}</p><button className="btn btn-gold mt-4 w-full" onClick={() => show("commercial", { level: "G", unit: shop.id })}>Enquire about this shop</button></>
           ) : l ? (
             <>
-              <h2 className="hidden text-3xl md:block">{l.name}</h2>
               <p className="mt-1 text-[.9em]">{categoryLabel[l.category]}{levelSummary(l) !== categoryLabel[l.category] && !levelSummary(l).startsWith("11") ? `. ${levelSummary(l)}` : ""}.</p>
               <p className="text-[.9em] text-emerald-200">{l.elevation.toFixed(2)} m above ground</p>
               {s.view === "building" ? <button className="btn btn-gold mt-4 w-full" onClick={() => s.openFloor()}>Explore floor</button> : <p className="mt-3 text-[.85em]">{residential ? "Select an apartment on the plan or below." : l.id === "G" ? "Select a shop on the plan." : ""}</p>}
@@ -122,7 +122,6 @@ export function ExplorerApp() {
             </>
           ) : (
             <>
-              <h2 className="hidden text-3xl md:block">{site.name}</h2>
               <p className="mt-1 text-[.9em]">Turn the building, then choose a floor from the model or the list.</p>
               <h3 className="mt-4 font-sans text-sm font-semibold">Show homes by size</h3>
               <div className="mt-2 grid grid-cols-3 gap-1.5">{([2, 3, 4] as Bhk[]).map((b) => <button key={b} className="tool border border-emerald-700" aria-pressed={s.bhk === b} onClick={() => s.set({ bhk: s.bhk === b ? 0 : b })}>{b} BHK</button>)}</div>

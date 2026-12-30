@@ -32,7 +32,7 @@ function placeShot(id: string, close: boolean): { pos: V; at: V } {
   if (close && l.kind === "Waterfall") return { at: [x, h - 50, -y], pos: [x + (l.id.startsWith("pandav") ? 520 : 430), h + 15, -y + 60] }; // they face the valley, east
   if (l.kind === "Fuel") return close ? { at: [x - 2, 1, -y - 1], pos: [x + 9, 27, -y - 76] } : { at: [x * 0.5, 26, -y * 0.6], pos: [x + 105, 95, -y - 150] }; // seen from the main road
   if (close && id === "central-park") return { at: [x - 30, 0, -y + 75], pos: [x + 235, 225, -y - 125] }; // the amphitheatre with the park around it
-  if (close) { const r = { Golf: 900, Park: 420, Temple: 250 }[l.kind] ?? 260, n = l.kind === "Temple" ? 25 : 0; return { at: [x, h + 8, -y - n], pos: [x + r * 0.42, h + r * 0.5, -y - n - r * 0.8] }; }
+  if (close) { const r = { Golf: 900, Park: 420, Temple: 250, Hospital: 640 }[l.kind] ?? 260, n = l.kind === "Temple" ? 25 : 0; return { at: [x, h + 8, -y - n], pos: [x + r * 0.42, h + r * 0.5, -y - n - r * 0.8] }; }
   const D = Math.hypot(x, y), b = D > 900 ? 420 : 330, a = Math.atan2(y, x) + (D > 900 ? 0.12 : 0.5), f = D > 900 ? 0.22 : 0.5;
   return { at: [x * f, D > 900 ? 60 : 20, -y * f], pos: [-Math.cos(a) * b, D > 900 ? 230 : 190, Math.sin(a) * b] };
 }
