@@ -10,6 +10,7 @@ import { PARK_GROUND, parkPlanting, parkStructures, type ParkData } from "./cent
 import { paintGrounds, schoolFittings, type SchoolGrounds } from "./schoolGrounds";
 import { flyovers } from "./flyover";
 import { paintStation, stationModel, trackMasts, type StationData } from "./station";
+import { paintPlayground, playgroundFittings, type Playground } from "./playground";
 import { CREAM, metroStation, TEAL } from "./metro";
 import { airport, paintAirport, paintField, planNames, type AirportData } from "./airport";
 import type { Materials } from "./materials";
@@ -19,7 +20,7 @@ interface Grid { earth?: number; x0: number; y0: number; step: number; rows: num
 interface Data {
   hills: Grid; patches: Grid[]; falls: number[][]; streams: number[][]; hillway: number[][]; river: number[][]; walks: number[][]; concrete: number[][]; corner: { tiers: number[][]; stage: number[]; round: number[]; gate: number[] }; bush: [number, number][]; buildings: number[][]; roads: number[][]; paths: number[][]; rail: number[][];
   stations: number[][]; water: number[][]; wetland: number[][]; park: number[][]; open: number[][]; golf: number[][]; sand: number[][]; trees: [number, number][]; pines: [number, number][]; temple: [number, number, number]; amph: [number, number, number]; centralPark: ParkData;
-  schools: SchoolGrounds; hospital: { ring: number[]; drives: number[][]; courts: number[][]; field: number[]; lawn: number[] };
+  schools: SchoolGrounds; playground: Playground; hospital: { ring: number[]; drives: number[][]; courts: number[][]; field: number[]; lawn: number[] };
   station?: StationData;
 }
 const JOIN = ["roads", "buildings", "water", "wetland", "park", "rail", "stations", "trees"] as const;
@@ -167,6 +168,7 @@ export function* buildSurroundings(d: Data, M: Materials): Generator<void, THREE
   d.centralPark.trails.forEach((q) => land.strip(pairs(q), 4.6, G, col("#c2a185")));
   d.paths.forEach((q) => land.strip(pairs(q), 3, G, col("#cfc5ad"), false));
   paintGrounds(d.schools, (r, c) => land.fill(pairs(r), G, col(c)), (r, w, c) => land.strip(pairs(r), w, G, col(c), false));
+  paintPlayground(d.playground, (r, c) => land.fill(pairs(r), G, col(c)), (r, w, c) => land.strip(pairs(r), w, G, col(c), false)); yield;
   { // Tata Hospital campus: wooded ground, inner drives, courts and playing field
     const h = d.hospital, white = col("#eef0e8"); land.fill(pairs(h.ring), G, col("#7f9a5c")); land.fill(pairs(h.lawn), G, col("#6fa05a")); land.fill(pairs(h.field), G, col("#b39a78"));
     h.drives.forEach((q) => land.strip(pairs(q), 8, G, col("#c9c1b0"))); h.drives.forEach((q) => land.strip(pairs(q), 5.6, G, col("#66676a")));
@@ -283,7 +285,7 @@ export function* buildSurroundings(d: Data, M: Materials): Generator<void, THREE
   add(deck.build(), M.roof); if (!metro.empty) add(metro.build(), M.roof); yield;
 
   // Trees
-  const O = new THREE.Object3D(), close = d.trees.filter(([x, y]) => Math.hypot(x, y) < 330), rest = d.trees.filter(([x, y]) => Math.hypot(x, y) >= 330);
+  const O = new THREE.Object3D(), close = d.trees.filter(([x, y]) => Math.hypot(x, y) < 352), rest = d.trees.filter(([x, y]) => Math.hypot(x, y) >= 352); // near enough for full trees, as far as the corner of the Sector 19 Playground
   const plant = (geo: THREE.BufferGeometry, l: [number, number][], base: number) => { const m = new THREE.InstancedMesh(geo, M.crown, l.length); l.forEach(([x, y], i) => { O.position.set(x, height(x, y) - 0.3, -y); O.rotation.y = i * 1.7; O.scale.setScalar(base + hash(i, 9) * 0.6); O.updateMatrix(); m.setMatrixAt(i, O.matrix); }); m.castShadow = base < 1.2; m.raycast = () => {}; g.add(m); };
   [0, 1, 2].forEach((k) => { const t = new Parts(); tree(t, 0, 0, 2.6 + k * 0.4, 0, k); plant(t.build(), close.filter((_, i) => i % 3 === k), 0.8); });
   ["#47703a", "#5a8443"].forEach((c, k) => plant(new Parts().add(new THREE.IcosahedronGeometry(3.4, 0).translate(0, 4, 0), c).build(), rest.filter((_, i) => i % 2 === k), 1.2));
@@ -291,7 +293,7 @@ export function* buildSurroundings(d: Data, M: Materials): Generator<void, THREE
   ["#3f6b38", "#547f40"].forEach((c, k) => plant(new Parts().add(new THREE.IcosahedronGeometry(3.4, 0).translate(0, 2.6, 0), c).build(), d.bush.filter((_, i) => i % 2 === k), 1.21));
   ["#2f5a37", "#3b6b3f"].forEach((c, k) => plant(pine(c), d.pines.filter((_, i) => i % 2 === k), 1.21));
   yield; g.add(fuelStation(M.roof)); yield; g.add(parkPlanting(d.centralPark, M.crown)); yield; add(parkStructures(d.centralPark), M.roof).position.y = -0.3; yield;
-  add(schoolFittings(d.schools), M.roof); yield;
+  add(schoolFittings(d.schools), M.roof); add(playgroundFittings(d.playground), M.roof, 0, true); yield;
   g.add(flyovers(M)); yield;
   if (d.station) { g.add(stationModel(d.station, M)); yield; add(trackMasts(d.station), M.roof); yield; }
   const amph = add(amphitheatre(), M.roof, 0, true); amph.position.set(d.amph[0], -0.3, -d.amph[1]); amph.rotation.y = d.amph[2];

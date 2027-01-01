@@ -179,6 +179,20 @@ test("the airport keeps its real size and place south of Kharghar", () => {
   assert.equal(a.cargo.length, 2); const plan = readFileSync(new URL("../src/three/airportPlan.ts", import.meta.url), "utf8"); assert.ok(!/three"|extrude|box\(/.test(plan), "planned parts stay flat on the ground");
 });
 
+test("Sector 19 Playground has its marked courts inside the park, clear of trees and the joggers' path", () => {
+  const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")), d = read("../public/data/surroundings.json"), g = d.playground, ring = read("../src/data/landmarks.json").find((x: any) => x.id === "sector-19-playground").ring;
+  const within = (x: number, y: number, r: number[]) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > y !== r[j + 1] > y && x < ((r[j] - r[i]) * (y - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
+  const size = (r: number[]) => [Math.hypot(r[2] - r[0], r[3] - r[1]), Math.hypot(r[4] - r[2], r[5] - r[3])].sort((a, b) => a - b);
+  for (const [k, w, l] of [["multi", 15, 34], ["pickle", 6.1, 13.4], ["badminton", 6.1, 13.4], ["volley", 8, 14]] as const) { const [a, b] = size(g[k]); assert.ok(a >= w && b >= l, `${k} is too small: ${a} x ${b}`); }
+  for (const q of [g.jog, g.skate.line, g.multi, g.pickle, g.badminton, g.volley, g.block]) for (let i = 0; i < q.length; i += 2) assert.ok(within(q[i], q[i + 1], ring), "outside the park");
+  for (let i = 0; i < 8; i += 2) { // the volleyball court sits inside the skating ring, off its paving
+    assert.ok(within(g.volley[i], g.volley[i + 1], g.skate.line));
+    for (let j = 0, q = g.skate.line; j < q.length - 2; j += 2) { const a = q[j + 2] - q[j], b = q[j + 3] - q[j + 1], x = g.volley[i] - q[j], y = g.volley[i + 1] - q[j + 1], t = Math.min(1, Math.max(0, (x * a + y * b) / (a * a + b * b || 1))); assert.ok(Math.hypot(x - a * t, y - b * t) > g.skate.w / 2 + 0.5, "volleyball court on the skating ring"); }
+  }
+  for (const [x, y] of Object.values(g.games) as number[][]) { assert.ok(within(x, y, g.play), "painted game off the play area"); assert.ok(d.trees.every(([a, b]: number[]) => Math.hypot(a - x, b - y) > 4.5), "tree over a painted game"); }
+  assert.ok(!within(g.block[0], g.block[1], g.jog), "the building is not part of the garden");
+  for (const [x, y] of d.trees) for (const q of [g.multi, g.pickle, g.badminton, g.volley, g.block]) assert.ok(!within(x, y, q), `tree on a court at ${x}, ${y}`);
+});
 test("Sector 24 park walks are lined with trees that stay off the walks and water", () => {
   const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")), d = read("../public/data/surroundings.json"), ring = read("../src/data/landmarks.json").find((x: any) => x.id === "central-park-sector-24").ring;
   const within = (x: number, y: number, r: number[]) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > y !== r[j + 1] > y && x < ((r[j] - r[i]) * (y - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };

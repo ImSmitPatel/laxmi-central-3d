@@ -4,10 +4,10 @@ import { Parts } from "./kit";
 /** Grounds of the two nearby schools, traced from the client's satellite photo by tools/osm (flat [x, y…] site metres). */
 export interface SchoolGrounds { turf: number[]; lines: number[][]; sand: number[]; apron: number[]; courts: number[][]; quad: number[]; yard: [number, number, number] }
 
-type P = [number, number];
+export type P = [number, number];
 const corners = (r: number[]): P[] => [[r[0], r[1]], [r[2], r[3]], [r[4], r[5]], [r[6], r[7]]];
 /** Point inside a four-cornered court: u runs along its long side, v across it, both 0 to 1. */
-function court(r: number[]) {
+export function court(r: number[]) {
   let c = corners(r); const len = (a: P, b: P) => Math.hypot(a[0] - b[0], a[1] - b[1]);
   if (len(c[0], c[1]) < len(c[1], c[2])) c = [c[1], c[2], c[3], c[0]];
   const [a, b, e, f] = c, L = len(a, b), W = len(b, e);
