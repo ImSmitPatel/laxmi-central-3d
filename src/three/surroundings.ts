@@ -24,8 +24,8 @@ const JOIN = ["roads", "buildings", "water", "wetland", "park", "rail", "station
 type South = StationData & Pick<Data, (typeof JOIN)[number]>;
 let pending: Promise<Data> | null = null;
 const read = <T,>(name: string) => fetch(`/data/${name}.json`).then((r) => { if (!r.ok) throw new Error(`${name} ${r.status}`); return r.json() as Promise<T>; });
-/** The main map, joined by the ground around the railway station to its south. The map still opens if that second file cannot load. */
-export const loadSurroundings = () => (pending ??= Promise.all([read<Data>("surroundings"), read<South>("station").catch(() => null)]).then(([d, s]) => (s ? { ...d, ...Object.fromEntries(JOIN.map((k) => [k, [...d[k], ...s[k]]])), station: s } : d)).catch((e) => { pending = null; throw e; }));
+/** The main map, joined by the ground around the railway station to its south. The map still opens if that part cannot load. */
+export const loadSurroundings = () => (pending ??= Promise.all([read<Data>("surroundings"), read<South>("station").catch(() => null)]).then(([main, s]): Data => s ? { ...main, ...Object.fromEntries(JOIN.map((k) => [k, [...main[k], ...s[k]]])), station: s } : main).catch((e) => { pending = null; throw e; }));
 
 const pairs = (a: number[], from = 0): Ring => { const o: Ring = []; for (let i = from; i + 1 < a.length; i += 2) o.push([a[i], a[i + 1]]); return o; };
 /** Collects raw triangles; far cheaper than thousands of small geometries. */
@@ -138,7 +138,8 @@ function groundText(text: string, width: number) {
   return m;
 }
 
-export function buildSurroundings(d: Data, M: Materials) {
+/** Built in small steps; run it with inStages. */
+export function* buildSurroundings(d: Data, M: Materials): Generator<void, THREE.Group> {
   const g = new THREE.Group();
   const add = (geo: THREE.BufferGeometry, mat: THREE.Material, order = 0, cast = false) => { const m = new THREE.Mesh(geo, mat); m.renderOrder = order; m.castShadow = cast; m.receiveShadow = true; m.raycast = () => {}; g.add(m); return m; };
 
@@ -146,14 +147,14 @@ export function buildSurroundings(d: Data, M: Materials) {
   let land = new Tris(); const G = -0.31;
   const paint = (l: number[][], c: string) => l.forEach((q) => land.fill(pairs(q), G, col(c)));
   paint(d.open, "#a5a27a"); paint(d.wetland, "#66784f"); paint(d.golf, "#6f9a4c"); paint(d.park, "#7a9f58");
-  add(land.build(), M.flat, -12); land = new Tris();
+  add(land.build(), M.flat, -12); land = new Tris(); yield;
   // Proposed parks and zones sit between the ground and today's water and roads
   const plan = new Tris(), concrete = concreteGround();
   landmarks.forEach((l) => { if (l.proposed && l.ring) plan.fill(pairs(l.ring), G, col(l.kind === "Park" ? "#8fb968" : "#b9a5bd")); });
   d.concrete.forEach((q) => add(flat([pairs(q)], G), concrete, -11)); // C+R plots
   d.walks.forEach((q) => plan.fill(pairs(q), G, col("#d8d2bd")));
   PARK_GROUND.forEach(([k, c]) => (d.centralPark[k] as number[][]).forEach((q) => plan.fill(pairs(q), G, col(c))));
-  add(plan.build(), M.flat, -11);
+  add(plan.build(), M.flat, -11); yield;
   paint(d.sand, "#e0d2a6"); 
   // Kharghar river in monsoon flow: banks first, then water, so it runs cleanly into mapped ponds. Roads are painted later and cross over it.
   d.river.forEach((q) => land.strip(pairs(q, 1), q[0] + 5, G, col("#7d8a58"))); paint(d.water, "#4f8ea6"); d.river.forEach((q) => land.strip(pairs(q, 1), q[0], G, col("#4f8ea6")));
@@ -165,12 +166,13 @@ export function buildSurroundings(d: Data, M: Materials) {
     h.drives.forEach((q) => land.strip(pairs(q), 8, G, col("#c9c1b0"))); h.drives.forEach((q) => land.strip(pairs(q), 5.6, G, col("#66676a")));
     h.courts.forEach((q) => { const r = pairs(q); land.fill(r, G, col("#5d8a72")); land.strip([...r, r[0]], 0.4, G, white, false); });
   }
+  yield;
   const edge = col("#b8b1a2"), tar = col("#55575a"), main = col("#4c4e51"), dash = col("#d2cdbf");
-  d.roads.forEach((q) => land.strip(pairs(q, 1), q[0] + 3.4, G, edge));
-  d.roads.forEach((q) => land.strip(pairs(q, 1), q[0], G, q[0] > 8 ? main : tar));
+  for (const q of d.roads) { land.strip(pairs(q, 1), q[0] + 3.4, G, edge); yield; }
+  for (const q of d.roads) { land.strip(pairs(q, 1), q[0], G, q[0] > 8 ? main : tar); yield; }
   d.roads.filter((q) => q[0] > 8 && q[0] < 14).forEach((q) => land.strip(pairs(q, 1), 0.35, G, dash, false));
   if (d.station) paintStation(d.station, (r, c) => land.fill(r, G, col(c)), (r, w, c) => land.strip(r, w, G, col(c), false));
-  add(land.build(), M.flat, -10);
+  add(land.build(), M.flat, -10); yield;
 
   // Hills from open terrain data
   const { x0, y0, step, rows } = d.hills, hill = new Tris(), low = col("#87935f"), high = col("#5f7a45"), dry = col("#9a835c");
@@ -182,19 +184,19 @@ export function buildSurroundings(d: Data, M: Materials) {
     const h0 = z(i, j), h1 = z(i + 1, j), h2 = z(i + 1, j + 1), h3 = z(i, j + 1);
     return a >= b ? h0 + (h1 - h0) * a + (h2 - h1) * b : h0 + (h2 - h3) * a + (h3 - h0) * b;
   };
-  for (let j = 0; j + 1 < rows.length; j++) for (let i = 0; i + 1 < rows[0].length; i++) {
+  for (let j = 0; j + 1 < rows.length; j++, yield) for (let i = 0; i + 1 < rows[0].length; i++) {
     const q = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]]; if (q.every(([a, b]) => at(a, b) < 3) || d.patches.some((p) => inside(p, x0 + (i + 0.5) * step, y0 + (j + 0.5) * step))) continue;
     for (const k of [0, 1, 2, 0, 2, 3]) { const [a, b] = q[k], h = at(a, b), n = hash(a, b); hill.v(x0 + a * step, h - 0.4, y0 + b * step, (n > 0.72 ? dry : low).clone().lerp(high, Math.min(1, h / 130) * (0.55 + n * 0.45))); }
   }
   // Fine ground at the waterfalls: bare basalt where it is steep, monsoon green elsewhere
   const moss = col("#6f8f4a"), lush = col("#4f7540"), rock = [col("#4b4548"), col("#565053"), col("#413c40")], rust = col("#6a4a42"), earth = ["#8b7a50", "#7d7b4c", "#978259"].map(col);
-  for (const p of d.patches) for (let j = 0; j + 1 < p.rows.length; j++) for (let i = 0; i + 1 < p.rows[0].length; i++) {
+  for (const p of d.patches) for (let j = 0; j + 1 < p.rows.length; j++, yield) for (let i = 0; i + 1 < p.rows[0].length; i++) {
     const q = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]], h = q.map(([a, b]) => p.rows[b][a]), n = hash(i, j); if (h.every((e) => e < 1)) continue;
     const steep = (Math.max(...h) - Math.min(...h)) / p.step, mid = (h[0] + h[2]) / 2, green = moss.clone().lerp(lush, Math.min(1, mid / 150) * 0.8 + n * 0.14);
     const face = p.earth ? earth[Math.floor(n * 3)] : mid > 58 && mid < 74 && n > 0.55 ? rust : rock[Math.floor(mid / 9 + n * 1.4) % 3], c = green.lerp(face, THREE.MathUtils.smoothstep(steep, 1.05, 1.7));
     for (const k of [0, 1, 2, 0, 2, 3]) hill.v(p.x0 + q[k][0] * p.step, h[k] - 0.4, p.y0 + q[k][1] * p.step, c);
   }
-  add(hill.build(), M.roof);
+  add(hill.build(), M.roof); yield;
 
   // Falls and streams follow the ground in short steps. The falls are drawn a little wider than life so they read from a distance.
   const wet = new Tris(), white = ["#ffffff", "#e6f1f5", "#f6fbfd", "#d5e7ee"].map(col), brook = ["#b4d3dc", "#c6dfe6", "#a6c9d4"].map(col);
@@ -212,11 +214,11 @@ export function buildSurroundings(d: Data, M: Materials) {
       }
     }
   };
-  d.river.forEach((q) => lay(q, 2, ["#4f8ea6", "#5998af", "#64a1b7"].map(col), 0.7, 6));
-  d.streams.forEach((q) => lay(q, 2, brook, 0.7, 6));
+  for (const q of d.river) { lay(q, 2, ["#4f8ea6", "#5998af", "#64a1b7"].map(col), 0.7, 6); yield; }
+  for (const q of d.streams) { lay(q, 2, brook, 0.7, 6); yield; }
   // roads that climb the foot of the hills
-  d.roads.forEach((q) => { lay([q[0] + 3.4, ...q.slice(1)], 2, [edge], 0.8, 5); lay(q, 2, [q[0] > 8 ? main : tar], 1.1, 5); });
-  hillRoad(d.hillway, wet);
+  for (const q of d.roads) { lay([q[0] + 3.4, ...q.slice(1)], 2, [edge], 0.8, 5); lay(q, 2, [q[0] > 8 ? main : tar], 1.1, 5); yield; }
+  hillRoad(d.hillway, wet); yield;
   for (const q of d.falls) { // walk down the cliff by height and find the rock face at each step
     const pts: number[][] = []; for (let i = 1; i + 2 < q.length; i += 3) pts.push(q.slice(i, i + 3));
     const face = (y: number, h: number) => { let x = q[0]; while (x < q[0] + 90 && height(x + 0.5, y) > h) x += 0.5; return x + 1.8; };
@@ -231,11 +233,11 @@ export function buildSurroundings(d: Data, M: Materials) {
       }
     }
   }
-  add(wet.build(), M.roof);
+  yield; add(wet.build(), M.roof); yield;
 
   // Buildings: walls share one window texture, 13 m per repeat
   const near = { w: new Tris(), r: new Tris() }, far = { w: new Tris(), r: new Tris() };
-  d.buildings.forEach((q, n) => {
+  for (const [n, q] of d.buildings.entries()) {
     const h = q[0], r = pairs(q, 2), t = r.some(([x, y]) => Math.hypot(x, y) < 110) ? near : far, low = q[1] === 2 || q[1] === 3, c = q[1] === 1 ? SCHOOL : q[1] > 3 ? WARD[n % 3] : WALLS[(hash(n, 3) * WALLS.length) | 0], base = height(r[0][0], r[0][1]) - 0.3;
     // Bungalows (2, or 3 with a red roof): two floors, and a smaller set-back room when they have a third
     const cx = r.reduce((k, p) => k + p[0], 0) / r.length, cy = r.reduce((k, p) => k + p[1], 0) / r.length, roof = q[1] === 3 || q[1] === 4 ? TILE : ROOF.clone().lerp(c, 0.45);
@@ -245,7 +247,8 @@ export function buildSurroundings(d: Data, M: Materials) {
     }); t.r.fill(r, base + h, roof); };
     block(r, base, low ? 7 : h);
     if (low && h > 7) block(r.map(([x, y]): [number, number] => [cx + (x - cx) * 0.62, cy + (y - cy) * 0.62]), base + 7, h - 7);
-  });
+    yield;
+  }
   { // Vishwajyot International School: a square block around a round courtyard
     const r = pairs(d.schools.quad), [cx, cy, R] = d.schools.yard, h = 14, N = 72, wall = (a: number[], b: number[], s: number) => { const e = s + Math.hypot(b[0] - a[0], b[1] - a[1]); for (const [p, H, u, v] of [[a, 0, s, 0], [b, 0, e, 0], [b, h, e, h], [a, 0, s, 0], [b, h, e, h], [a, h, s, h]] as [number[], number, number, number][]) near.w.v(p[0], H - 0.3, p[1], SCHOOL, u, v); return e; };
     let s = 0; r.forEach((p, i) => { s = wall(p, r[(i + 1) % r.length], s); });
@@ -254,7 +257,7 @@ export function buildSurroundings(d: Data, M: Materials) {
     const roof = ROOF.clone().lerp(SCHOOL, 0.45), pts = r.map(([x, y]) => new THREE.Vector2(x, y)), hole = Array.from({ length: N }, (_, i) => new THREE.Vector2(...(rim(N - i) as [number, number]))), all = [...pts, ...hole];
     for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(pts, [hole])) for (const i of THREE.ShapeUtils.area([all[a], all[b], all[c]]) > 0 ? [a, b, c] : [a, c, b]) near.r.v(all[i].x, h - 0.3, all[i].y, roof);
   }
-  for (const [t, cast] of [[near, true], [far, false]] as const) { add(t.w.build(), M.city, 0, cast); add(t.r.build(), M.roof, 0, cast); }
+  for (const [t, cast] of [[near, true], [far, false]] as const) { add(t.w.build(), M.city, 0, cast); add(t.r.build(), M.roof, 0, cast); yield; }
 
   // Elevated metro line and its stations
   const metro = new Parts(), deck = new Tris(), beam = col("#c9c5bb"), under = col("#a7a39a");
@@ -269,7 +272,7 @@ export function buildSurroundings(d: Data, M: Materials) {
     }
   });
   d.stations.forEach((q) => { const r = pairs(q), wall = col("#d5dadb"), roof = col("#7f9ea8"); r.forEach(([x, y], i) => { const [u, v] = r[(i + 1) % r.length]; [[x, y, 6], [u, v, 6], [u, v, 19], [x, y, 6], [u, v, 19], [x, y, 19]].forEach(([X, Y, h]) => deck.v(X, h, Y, wall)); }); deck.fill(r, 19, roof); });
-  add(deck.build(), M.roof); if (!metro.empty) add(metro.build(), M.roof);
+  add(deck.build(), M.roof); if (!metro.empty) add(metro.build(), M.roof); yield;
 
   // Trees
   const O = new THREE.Object3D(), close = d.trees.filter(([x, y]) => Math.hypot(x, y) < 330), rest = d.trees.filter(([x, y]) => Math.hypot(x, y) >= 330);
@@ -279,15 +282,15 @@ export function buildSurroundings(d: Data, M: Materials) {
 
   ["#3f6b38", "#547f40"].forEach((c, k) => plant(new Parts().add(new THREE.IcosahedronGeometry(3.4, 0).translate(0, 2.6, 0), c).build(), d.bush.filter((_, i) => i % 2 === k), 1.21));
   ["#2f5a37", "#3b6b3f"].forEach((c, k) => plant(pine(c), d.pines.filter((_, i) => i % 2 === k), 1.21));
-  g.add(fuelStation(M.roof)); g.add(parkPlanting(d.centralPark, M.crown)); add(parkStructures(d.centralPark), M.roof).position.y = -0.3;
-  add(schoolFittings(d.schools), M.roof);
-  g.add(flyovers(M));
-  if (d.station) { g.add(stationModel(d.station, M)); add(trackMasts(d.station), M.roof); }
+  yield; g.add(fuelStation(M.roof)); yield; g.add(parkPlanting(d.centralPark, M.crown)); yield; add(parkStructures(d.centralPark), M.roof).position.y = -0.3; yield;
+  add(schoolFittings(d.schools), M.roof); yield;
+  g.add(flyovers(M)); yield;
+  if (d.station) { g.add(stationModel(d.station, M)); yield; add(trackMasts(d.station), M.roof); yield; }
   const amph = add(amphitheatre(), M.roof, 0, true); amph.position.set(d.amph[0], -0.3, -d.amph[1]); amph.rotation.y = d.amph[2];
-  const iskcon = add(temple(), M.roof); iskcon.position.set(d.temple[0], -0.3, -d.temple[1]); iskcon.rotation.y = d.temple[2];
+  yield; const iskcon = add(temple(), M.roof); iskcon.position.set(d.temple[0], -0.3, -d.temple[1]); iskcon.rotation.y = d.temple[2];
 
   // Proposed park corner beside the metro station: tiered seating, stage and round plaza, laid out from the sector plan
-  const park = new Parts(), hedge = "#4c7a3b", stoneP = "#e6dcc6";
+  yield; const park = new Parts(), hedge = "#4c7a3b", stoneP = "#e6dcc6";
   d.corner.tiers.forEach((q, i) => { const r = pairs(q), h = 1.9 - i * 0.6; park.add(extrude([r], -0.3, h - 0.12), i % 2 ? "#d9cdb3" : stoneP).add(extrude([r], h - 0.12, h), "#86a862"); });
   park.add(extrude([pairs(d.corner.stage)], -0.3, 0.55), "#efe6d3");
   const [rx, ry] = d.corner.round, band = (a: number, b: number, h: number, c: string) => { const s = new THREE.Shape().absarc(0, 0, b, 0, Math.PI * 2, false); s.holes.push(new THREE.Path().absarc(0, 0, a, 0, Math.PI * 2, true)); park.add(new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 40 }).rotateX(-Math.PI / 2).translate(rx, -0.3, -ry), c); };
@@ -299,5 +302,5 @@ export function buildSurroundings(d: Data, M: Materials) {
   landmarks.forEach((l) => { for (const q of [l.ring, l.more]) if (q) { const r = pairs(q), loop = [...r, r[0]]; if (l.proposed) dashes(loop).forEach((s) => mark.strip(s, 4, G, gold, false)); else mark.strip(loop, l.dist > 900 ? 9 : 4, G, gold); } });
   landmarks.forEach((l) => { if (l.kind === "Zone") { const t = groundText("DRC", 190); t.position.set(l.at[0], -0.28, -l.at[1]); g.add(t); } });
   add(mark.build(), M.flat, -5);
-  return { group: g, height };
+  return g;
 }

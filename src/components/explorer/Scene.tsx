@@ -15,6 +15,7 @@ import { placeLabels, type Rect, type Shift } from "@/lib/labels";
 import { distance, landmarks } from "@/lib/places";
 import { Html } from "./Html";
 import { buildSurroundings, loadSurroundings } from "@/three/surroundings";
+import { inStages } from "@/three/stages";
 import { roadNames, type RoadNames } from "@/three/roadNames";
 
 type V = [number, number, number];
@@ -273,22 +274,23 @@ function Roads() {
   return <primitive object={names.group} />;
 }
 /** The real neighbourhood. It loads after the tower is on screen, and the tower still works if it cannot load. */
-let cityCache: ReturnType<typeof buildSurroundings> | null = null;
+let city$: Promise<THREE.Group> | null = null, cityCache: THREE.Group | null = null;
 function Surroundings() {
-  const { places, level, exploded, bhk, preset, place } = useExplorer(), { gl, invalidate } = useThree(), [city, setCity] = useState(cityCache);
+  const { places, level, exploded, bhk, preset, place } = useExplorer(), { gl, camera, scene, invalidate } = useThree(), [city, setCity] = useState(cityCache);
   useEffect(() => {
     if (cityCache) return;
     let live = true;
-    loadSurroundings().then((d) => { cityCache ??= buildSurroundings(d, materials()); if (live) setCity(cityCache); }).catch(() => {});
+    city$ ??= loadSurroundings().then((d) => inStages(buildSurroundings(d, materials()))).then(async (g) => { await gl.compileAsync(g, camera, scene).catch(() => {}); return (cityCache = g); });
+    city$.then((g) => { if (live) setCity(g); }).catch(() => { city$ = null; });
     return () => { live = false; };
-  }, []);
+  }, [gl, camera, scene]);
   const near = useExplorer((q) => !!q.place && q.close);
   const labels = places && !level && !exploded && !bhk;
   useEffect(() => { gl.shadowMap.needsUpdate = true; invalidate(); }, [city, labels, gl, invalidate]);
   if (!city) return null;
   return (
     <>
-      <primitive object={city.group} />
+      <primitive object={city} />
       {labels && landmarks.filter((l) => !l.proposed && l.kind !== "Fuel" && (!near || l.id === place)).map((l) => <Place key={l.id} l={l} bare={near} />)}
       {labels && (preset === "area" || place) && <Tag id="site" at={sitePoint} rank={1}><div className="place3d is-site"><b>Laxmi Central</b></div></Tag>}
       {labels && <Roads />}
