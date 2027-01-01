@@ -14,7 +14,7 @@ import { materials, setNight } from "@/three/materials";
 import { placeLabels, type Rect, type Shift } from "@/lib/labels";
 import { distance, landmarks } from "@/lib/places";
 import { Html } from "./Html";
-import { buildSurroundings, loadSurroundings } from "@/three/surroundings";
+import { buildAirport, buildSurroundings, loadAirport, loadSurroundings } from "@/three/surroundings";
 import { inStages } from "@/three/stages";
 import { roadNames, type RoadNames } from "@/three/roadNames";
 
@@ -35,6 +35,7 @@ function placeShot(id: string, close: boolean): { pos: V; at: V } {
   if (l.kind === "Fuel") return close ? { at: [x - 2, 1, -y - 1], pos: [x + 9, 27, -y - 76] } : { at: [x * 0.5, 26, -y * 0.6], pos: [x + 105, 95, -y - 150] }; // seen from the main road
   if (close && id === "central-park") return { at: [x - 30, 0, -y + 75], pos: [x + 235, 225, -y - 125] }; // the amphitheatre with the park around it
   if (close && l.kind === "Rail") return { at: [x + 5, 0, -y - 35], pos: [x - 15, 175, -y - 370] }; // across the highway: skywalk and ticket building in front, car park roof behind
+  if (l.kind === "Airport") return close ? { at: [x + 15, 8, -y + 5], pos: [x - 490, 145, -y + 30] } : { at: [x + 230, 0, -y - 120], pos: [x + 550, 1900, -y + 2950] }; // whole airport from the south, north up like a map; close up from the entrance side, like the client's photo
   if (close) { const r = { Golf: 900, Park: 420, Temple: 250, Hospital: 640 }[l.kind] ?? 260, n = l.kind === "Temple" ? 25 : 0; return { at: [x, h + 8, -y - n], pos: [x + r * 0.42, h + r * 0.5, -y - n - r * 0.8] }; }
   const D = Math.hypot(x, y), b = D > 900 ? 420 : 330, a = Math.atan2(y, x) + (D > 900 ? 0.12 : 0.5), f = D > 900 ? 0.22 : 0.5;
   return { at: [x * f, D > 900 ? 60 : 20, -y * f], pos: [-Math.cos(a) * b, D > 900 ? 230 : 190, Math.sin(a) * b] };
@@ -134,7 +135,7 @@ function Rig({ stage, setStage, onSlow }: { stage: Stage; setStage: (s: Stage) =
     } else c.autoRotate = false;
     // keep the model inside the viewport while panning
     const R = stage.kind === "building" ? (wide ? 3300 : 30) : 16, Y = stage.kind === "building" ? 95 + (exploded ? 70 : 0) : 4, y0 = stage.kind === "building" ? 4 : 0;
-    const q = c.target, x = THREE.MathUtils.clamp(q.x, -R, R), y = THREE.MathUtils.clamp(q.y, y0, Y), z = THREE.MathUtils.clamp(q.z, -R, R);
+    const q = c.target, x = THREE.MathUtils.clamp(q.x, -R, R), y = THREE.MathUtils.clamp(q.y, y0, Y), z = THREE.MathUtils.clamp(q.z, -R, wide && R > 30 ? 8300 : R); // the airport lies further south
     if (x !== q.x || y !== q.y || z !== q.z) { q.set(x, y, z); }
   });
   const b = stage.kind === "building";
@@ -253,6 +254,7 @@ function LabelLayout({ indoors = false }: { indoors?: boolean }) {
   });
   return null;
 }
+const AIRPORT = "navi-mumbai-international-airport"; // 7 km away: its label shows only when it is picked from the list
 const sitePoint = new THREE.Vector3(0, 104, 0);
 function Place({ l, bare }: { l: (typeof landmarks)[number]; bare: boolean }) {
   const on = useExplorer((s) => s.place === l.id), show = useExplorer((s) => s.showPlace), big = useExplorer((s) => s.presenting);
@@ -274,9 +276,11 @@ function Roads() {
   return <primitive object={names.group} />;
 }
 /** The real neighbourhood. It loads after the tower is on screen, and the tower still works if it cannot load. */
-let city$: Promise<THREE.Group> | null = null, cityCache: THREE.Group | null = null;
+let city$: Promise<THREE.Group> | null = null, airport$: Promise<THREE.Group> | null = null, cityCache: THREE.Group | null = null, airportCache: THREE.Group | null = null;
+/** Ground south of the station that comes with the airport. */
+const SOUTH = new THREE.Box3(new THREE.Vector3(-5300, -1, 2600), new THREE.Vector3(3600, 40, 9300)), sight = new THREE.Frustum(), lens = new THREE.Matrix4();
 function Surroundings() {
-  const { places, level, exploded, bhk, preset, place } = useExplorer(), { gl, camera, scene, invalidate } = useThree(), [city, setCity] = useState(cityCache);
+  const { places, level, exploded, bhk, preset, place } = useExplorer(), { gl, camera, scene, invalidate } = useThree(), [city, setCity] = useState(cityCache), [south, setSouth] = useState(airportCache), [wanted, want] = useState(false);
   useEffect(() => {
     if (cityCache) return;
     let live = true;
@@ -284,14 +288,28 @@ function Surroundings() {
     city$.then((g) => { if (live) setCity(g); }).catch(() => { city$ = null; });
     return () => { live = false; };
   }, [gl, camera, scene]);
-  const near = useExplorer((q) => !!q.place && q.close);
+  // The airport is fetched and built only once it is picked, or comes into view from high up
+  const go = !!city && (wanted || place === AIRPORT);
+  useEffect(() => {
+    if (!go || airportCache) return;
+    let live = true;
+    airport$ ??= loadAirport().then((a) => inStages(buildAirport(a, materials()))).then((g) => (airportCache = g));
+    airport$.then((g) => { if (live) setSouth(g); }).catch(() => { airport$ = null; }); // tried again the next time the map opens
+    return () => { live = false; };
+  }, [go]);
+  const near = useExplorer((q) => !!q.place && q.close), far = place === AIRPORT;
+  useFrame(({ scene, camera }) => { // the airport is larger and further off than anything else, so the haze opens up on the way there
+    const k = THREE.MathUtils.smoothstep(camera.position.z, 3800, 7000), fog = scene.fog as THREE.Fog | null; if (fog) { fog.near = 1100 + 1900 * k; fog.far = 6200 + 4800 * k; }
+    if (!wanted && !airportCache && camera.position.y > 120 && SOUTH.distanceToPoint(camera.position) < 4200 && sight.setFromProjectionMatrix(lens.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)).intersectsBox(SOUTH)) want(true);
+  });
   const labels = places && !level && !exploded && !bhk;
-  useEffect(() => { gl.shadowMap.needsUpdate = true; invalidate(); }, [city, labels, gl, invalidate]);
+  useEffect(() => { gl.shadowMap.needsUpdate = true; invalidate(); }, [city, south, labels, gl, invalidate]);
   if (!city) return null;
   return (
     <>
       <primitive object={city} />
-      {labels && landmarks.filter((l) => !l.proposed && l.kind !== "Fuel" && (!near || l.id === place)).map((l) => <Place key={l.id} l={l} bare={near} />)}
+      {south && <primitive object={south} />}
+      {labels && landmarks.filter((l) => !l.proposed && l.kind !== "Fuel" && (l.id === AIRPORT || far || near ? l.id === place : true)).map((l) => <Place key={l.id} l={l} bare={near} />)}
       {labels && (preset === "area" || place) && <Tag id="site" at={sitePoint} rank={1}><div className="place3d is-site"><b>Laxmi Central</b></div></Tag>}
       {labels && <Roads />}
       {labels && <LabelLayout />}

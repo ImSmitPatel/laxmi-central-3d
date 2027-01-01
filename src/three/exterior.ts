@@ -123,7 +123,7 @@ function siteGroup(M: Materials) {
   const add = (geo: G, mat: THREE.Material, y = 0) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.receiveShadow = true; g.add(m); return m; };
   // flat ground layers skip depth writing and are painted in order, so they never flicker against each other at a distance
   M.ground.depthWrite = false;
-  add(new THREE.CircleGeometry(7000, 64).rotateX(-Math.PI / 2), M.ground, -0.32).renderOrder = -20;
+  add(new THREE.CircleGeometry(11500, 64).rotateX(-Math.PI / 2), M.ground, -0.32).renderOrder = -20;
   const b = new THREE.Box2(); plans.ground.site.forEach(([x, y]) => b.expandByPoint(new THREE.Vector2(x, y)));
   const S = b.min.y - 8, N = b.max.y + 6, E = b.max.x + 8, W = b.min.x - 6; // road centre lines: 15 m south and east, 11 m north and west
   const roads = new Parts(); // the plot's own four roads; the wider street network arrives with the surroundings

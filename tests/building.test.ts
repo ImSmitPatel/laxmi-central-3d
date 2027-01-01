@@ -44,7 +44,7 @@ test("enquiry validation", () => {
 });
 test("surroundings line up with the plot and keep it clear", () => {
   const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")), d = read("../public/data/surroundings.json"), l = read("../src/data/landmarks.json");
-  assert.equal(l.length, 19); assert.ok(d.buildings.length > 1700 && d.buildings.length < 2200, "small buildings not thinned: run tools/osm/thin.py"); assert.ok(d.rail.length > 0);
+  assert.equal(l.length, 20); assert.ok(d.buildings.length > 1700 && d.buildings.length < 2200, "small buildings not thinned: run tools/osm/thin.py"); assert.ok(d.rail.length > 0);
   for (const b of d.buildings) for (let i = 2; i < b.length; i += 2) assert.ok(!(Math.abs(b[i]) < 25 && Math.abs(b[i + 1]) < 20), "building inside the plot");
   const inside = (x: number, y: number, r: number[]) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > y !== r[j + 1] > y && x < ((r[j] - r[i]) * (y - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
   const golf = l.find((x: any) => x.kind === "Golf");
@@ -161,4 +161,14 @@ test("Kopra Flyover lifts the highway over the crossing road and meets the groun
   assert.ok(flyoverHeight(-400, -1622) > 5, "no clearance over the crossing road");
   assert.ok(flyoverHeight(-1151, -2285) > 7, "Kharghar Flyover changed");
   for (const [x, y] of [[-528, -1736], [-279, -1525], [-136, -1490]]) assert.ok(flyoverHeight(x, y) < 0.1, "flyover ends in the air");
+});
+
+test("the airport keeps its real size and place south of Kharghar", () => {
+  const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")), a = read("../public/data/airport.json"), m = read("../src/data/landmarks.json").find((x: any) => x.kind === "Airport");
+  const [x0, y0, x1, y1] = a.runway; assert.ok(Math.abs(Math.hypot(x1 - x0, y1 - y0) - 3700) < 30, "runway length");
+  assert.ok(m.dist > 7200 && m.dist < 7800); assert.ok(Math.hypot(m.at[0] - a.terminal.at[0], m.at[1] - a.terminal.at[1]) < 2);
+  const within = (x: number, y: number, r: number[]) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > y !== r[j + 1] > y && x < ((r[j] - r[i]) * (y - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
+  for (const [x, y] of [[x0, y0], [x1, y1], a.terminal.at, ...[...a.cargo, ...a.buildings].map((q: number[]) => [q[0], q[1]])]) assert.ok(within(x, y, a.field), "outside the airport fence");
+  for (const q of [...a.water, ...a.wetland, ...a.roads.map((r: number[]) => r.slice(1))]) for (let i = 0; i < q.length; i += 2) assert.ok(q[i + 1] <= -2599, "overlaps the main map");
+  assert.equal(a.cargo.length, 2); const plan = readFileSync(new URL("../src/three/airportPlan.ts", import.meta.url), "utf8"); assert.ok(!/three"|extrude|box\(/.test(plan), "planned parts stay flat on the ground");
 });

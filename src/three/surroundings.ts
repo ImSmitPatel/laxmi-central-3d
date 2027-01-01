@@ -10,6 +10,7 @@ import { PARK_GROUND, parkPlanting, parkStructures, type ParkData } from "./cent
 import { paintGrounds, schoolFittings, type SchoolGrounds } from "./schoolGrounds";
 import { flyovers } from "./flyover";
 import { paintStation, stationModel, trackMasts, type StationData } from "./station";
+import { airport, paintAirport, paintField, planNames, type AirportData } from "./airport";
 import type { Materials } from "./materials";
 
 /** Real context around the plot, prepared by tools/osm/build.py. Coordinates are flat [x, y, x, y…] metres in the CAD frame. */
@@ -22,10 +23,13 @@ interface Data {
 }
 const JOIN = ["roads", "buildings", "water", "wetland", "park", "rail", "stations", "trees"] as const;
 type South = StationData & Pick<Data, (typeof JOIN)[number]>;
+type Airfield = AirportData & Pick<Data, "roads" | "water" | "wetland">;
 let pending: Promise<Data> | null = null;
 const read = <T,>(name: string) => fetch(`/data/${name}.json`).then((r) => { if (!r.ok) throw new Error(`${name} ${r.status}`); return r.json() as Promise<T>; });
 /** The main map, joined by the ground around the railway station to its south. The map still opens if that part cannot load. */
 export const loadSurroundings = () => (pending ??= Promise.all([read<Data>("surroundings"), read<South>("station").catch(() => null)]).then(([main, s]): Data => s ? { ...main, ...Object.fromEntries(JOIN.map((k) => [k, [...main[k], ...s[k]]])), station: s } : main).catch((e) => { pending = null; throw e; }));
+/** The airport and the creek country on the way to it: a separate file, read only when someone looks that way. */
+export const loadAirport = () => read<Airfield>("airport");
 
 const pairs = (a: number[], from = 0): Ring => { const o: Ring = []; for (let i = from; i + 1 < a.length; i += 2) o.push([a[i], a[i + 1]]); return o; };
 /** Collects raw triangles; far cheaper than thousands of small geometries. */
@@ -129,9 +133,10 @@ function concreteGround() {
   return new THREE.MeshLambertMaterial({ map, depthWrite: false });
 }
 /** Lettering painted flat on the ground, reading with north up like the sector plan. */
-function groundText(text: string, width: number) {
+function groundText(text: string, width: number, under?: string) {
   const c = document.createElement("canvas"); c.width = 1024; c.height = 400;
-  const x = c.getContext("2d")!; x.fillStyle = "#3f2f49"; x.textAlign = "center"; x.textBaseline = "middle"; x.font = `700 380px ${getComputedStyle(document.body).fontFamily}`; x.fillText(text, 512, 215, 1000);
+  const x = c.getContext("2d")!; x.fillStyle = "#3f2f49"; x.textAlign = "center"; x.textBaseline = "middle"; const write = (s: string, px: number, y: number, most: number) => { const font = (k: number) => `700 ${k}px ${getComputedStyle(document.body).fontFamily}`; x.font = font(px); x.font = font(Math.min(px, (px * most) / x.measureText(s).width)); x.fillText(s, 512, y); };
+  if (under) { write(text, 380, 150, 1000); write(under, 84, 290, 1000); } else write(text, 380, 215, 1000);
   const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
   const m = new THREE.Mesh(new THREE.PlaneGeometry(width, width * (400 / 1024)).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map, transparent: true, depthWrite: false }));
   m.renderOrder = -4; m.raycast = () => {};
@@ -302,5 +307,21 @@ export function* buildSurroundings(d: Data, M: Materials): Generator<void, THREE
   landmarks.forEach((l) => { for (const q of [l.ring, l.more]) if (q) { const r = pairs(q), loop = [...r, r[0]]; if (l.proposed) dashes(loop).forEach((s) => mark.strip(s, 4, G, gold, false)); else mark.strip(loop, l.dist > 900 ? 9 : 4, G, gold); } });
   landmarks.forEach((l) => { if (l.kind === "Zone") { const t = groundText("DRC", 190); t.position.set(l.at[0], -0.28, -l.at[1]); g.add(t); } });
   add(mark.build(), M.flat, -5);
+  return g;
+}
+
+const SEAM = -3760; // where the station map ends and the airport map begins
+/** The airport with the ground between it and Kharghar. Its ground is painted around the main map's layers, so roads and water meet without a seam. */
+export function* buildAirport(a: Airfield, M: Materials): Generator<void, THREE.Group> {
+  const g = new THREE.Group(), G = -0.31; let land = new Tris();
+  const layer = (order: number) => { const m = new THREE.Mesh(land.build(), M.flat); m.renderOrder = order; m.receiveShadow = true; m.raycast = () => {}; g.add(m); land = new Tris(); };
+  const fill = (r: Ring, c: string) => land.fill(r, G, col(c)), strip = (r: Ring, w: number, c: string) => land.strip(r, w, G, col(c), false);
+  const tuck = (q: number[]): Ring => pairs(q).map(([x, y]) => [x, y === SEAM ? y + 8 : y]); // runs a little under the station map, so no gap shows where they meet
+  a.wetland.forEach((q) => fill(tuck(q), "#66784f")); paintField(a, fill, strip); layer(-12); yield;
+  a.water.forEach((q) => fill(tuck(q), "#4f8ea6")); a.roads.forEach((q) => land.strip(pairs(q, 1), q[0] + 3.4, G, col("#b8b1a2"))); layer(-10.5); yield; // under the main map's roads
+  a.roads.forEach((q) => land.strip(pairs(q, 1), q[0], G, col(q[0] > 8 ? "#4c4e51" : "#55575a"))); a.roads.filter((q) => q[0] > 8 && q[0] < 14).forEach((q) => strip(pairs(q, 1), 0.35, "#d2cdbf")); yield;
+  paintAirport(a, fill, strip); layer(-9.9); yield; // over them
+  g.add(yield* airport(a, M)); yield;
+  for (const n of planNames(a)) { const t = groundText(n.lines[0], n.width, n.lines[1]); t.position.set(n.at[0], -0.28, -n.at[1]); t.rotation.y = n.turn; g.add(t); yield; }
   return g;
 }
