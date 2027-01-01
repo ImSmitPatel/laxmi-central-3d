@@ -13,7 +13,7 @@ export function Header() {
   return (
     <header className="sticky top-0 z-40 bg-emerald-900 text-ivory">
       <div className="mx-auto flex h-18 max-w-[100rem] items-center gap-5 px-5">
-        <Link href="/" aria-label="Laxmi Central, home" className="mr-auto shrink-0"><img src="/images/logo-laxmi-central.webp" alt="Laxmi Central" width={900} height={109} className="h-auto w-40 sm:w-48" /></Link>
+        <Link href="/" prefetch={path === "/explore" ? false : undefined} aria-label="Laxmi Central, home" className="mr-auto shrink-0"><img src="/images/logo-laxmi-central.webp" alt="Laxmi Central" width={900} height={109} className="h-auto w-40 sm:w-48" /></Link>
         <nav aria-label="Main" className="hidden items-center gap-6 text-[.88rem] font-medium xl:flex">{nav.map(([h, l]) => <Link key={h} href={h} aria-current={cur(h)} className="py-2 underline-offset-8 hover:underline aria-[current=page]:underline aria-[current=page]:decoration-gold">{l}</Link>)}</nav>
         <Link href="/explore" aria-current={cur("/explore")} className="btn btn-gold hidden min-h-11 sm:inline-flex">Explore in 3D</Link>
         <EnquireButton intent="site_visit" className="btn btn-line hidden min-h-11 lg:inline-flex">Book a site visit</EnquireButton>
