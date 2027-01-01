@@ -28,14 +28,14 @@ export function bar(p: Parts, a: number[], b: number[], w: number, c: string, h 
   p.add(new THREE.BoxGeometry(w, h, A.distanceTo(B)).applyMatrix4(m).translate((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2), c);
 }
 /** Covered footbridge: floor, white lattice sides and a rounded white roof. */
-function bridge(p: Parts, a: number[], b: number[], w: number, posts: number[]) {
+function bridge(p: Parts, lamp: Parts, a: number[], b: number[], w: number, posts: number[]) {
   const L = Math.hypot(b[0] - a[0], b[1] - a[1]), t = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], n = [-t[1], t[0]], at = (d: number, s: number, h: number) => [a[0] + t[0] * d + n[0] * s, h, a[1] + t[1] * d + n[1] * s];
   const o = w / 2; bar(p, at(0, 0, WALK - 0.3), at(L, 0, WALK - 0.3), w, PALE, 0.6);
   const vault = new THREE.CylinderGeometry(o + 0.25, o + 0.25, L, 14, 1, true, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2).scale(1, 0.42, 1); // open half pipe along x
   const turn = Math.atan2(t[1], t[0]), mid = at(L / 2, 0, WALK + 2.7);
-  p.add(vault.rotateY(turn).translate(mid[0], mid[1], -mid[2]), WHITE); bar(p, at(0, 0, WALK + 2.62), at(L, 0, WALK + 2.62), w + 0.4, "#dcdad2", 0.14);
+  p.add(vault.rotateY(turn).translate(mid[0], mid[1], -mid[2]), WHITE); bar(lamp, at(0, 0, WALK + 2.62), at(L, 0, WALK + 2.62), w + 0.4, "#dcdad2", 0.14); bar(lamp, at(0, 0, WALK + 0.04), at(L, 0, WALK + 0.04), w - 0.3, PALE, 0.08);
   for (const s of [-o, o]) {
-    for (const h of [WALK + 0.1, WALK + 1.25]) bar(p, at(0, s, h), at(L, s, h), 0.22, WHITE);
+    for (const h of [WALK + 0.1, WALK + 1.25]) bar(h > WALK + 1 ? lamp : p, at(0, s, h), at(L, s, h), 0.22, WHITE);
     const k = Math.max(1, Math.round(L / 4)); for (let i = 0; i <= k; i++) { const d = (L * i) / k; bar(p, at(d, s, WALK), at(d, s, WALK + 2.7), 0.18, WHITE); if (i < k) bar(p, at(d, s, i % 2 ? WALK + 1.25 : WALK), at(d + L / k, s, i % 2 ? WALK : WALK + 1.25), 0.14, WHITE); }
   }
   for (const d of posts) if (d < L) { for (const s of [-o + 0.6, o - 0.6]) bar(p, at(d, s, 0), at(d, s, WALK - 0.5), 0.7, PALE); bar(p, at(d, -o, WALK - 0.8), at(d, o, WALK - 0.8), 0.8, PALE); }
@@ -56,8 +56,8 @@ export function solid(p: Parts, low: number[][], top: number[][], c: string) {
 }
 
 /** Triangular ticket and office building: a tall concrete portal with a roof that narrows and drops towards the tracks. */
-function ticketHall(s: StationData["model"], g: THREE.Group) {
-  const p = new Parts(), [F0, F1, B1, B0] = pairs(s.ticket), W = Math.hypot(F0[0] - F1[0], F0[1] - F1[1]);
+function ticketHall(s: StationData["model"], g: THREE.Group, lamp: Parts) {
+  const p = new Parts(), glow = new Parts(), [F0, F1, B1, B0] = pairs(s.ticket), W = Math.hypot(F0[0] - F1[0], F0[1] - F1[1]);
   const X = [(F0[0] - F1[0]) / W, (F0[1] - F1[1]) / W], Z = [X[1], -X[0]], mid = [(F0[0] + F1[0]) / 2, (F0[1] + F1[1]) / 2]; // X runs left to right for someone facing the front, Z towards them
   const own = (q: number[]) => { const a = q[0] - mid[0], b = q[1] - mid[1]; return [a * X[0] + b * X[1], a * Z[0] + b * Z[1]]; };
   const H = W / 2, [rx, rz] = own(B0), [lx, lz] = own(B1), top = 17.6, back = 13.6, D = Math.abs((rz + lz) / 2), y = (z: number) => top + ((back - top) * -z) / D;
@@ -68,29 +68,29 @@ function ticketHall(s: StationData["model"], g: THREE.Group) {
   for (let i = 0; i < 9; i++) { const a = -2.6 + ((end + 2.6) * i) / 9, b = -2.6 + ((end + 2.6) * (i + 0.86)) / 9; slab(a, b, -0.5, 0.12, i % 2 ? "#9c9b90" : "#a7a59a", 1); }
   for (const right of [true, false]) { const k = right ? -1.1 : 1.1, q = (h0: number, h1: number) => { const a = edge(0, right), b = edge(end, right), r = right ? [[a + k, 0], [a, 0], [b, end], [b + k, end]] : [[a, 0], [a + k, 0], [b + k, end], [b, end]]; solid(p, r.map(([x, z]) => [x, y(z) - h0 * (1 + z / end * 0.45), z]), r.map(([x, z]) => [x, y(z) + h1, z]), right ? WHITE : PALE); }; q(4.4, 0.3); }
   // front portal: broad piers that widen towards the ground and a deep lintel
-  solid(p, [[-H, top - 3.1, 0.9], [H, top - 3.1, 0.9], [H, top - 3.1, -2.4], [-H, top - 3.1, -2.4]], [[-H, top + 0.5, 0.9], [H, top + 0.5, 0.9], [H, top + 0.5, -2.4], [-H, top + 0.5, -2.4]], CONCRETE);
+  solid(glow, [[-H, top - 3.1, 0.9], [H, top - 3.1, 0.9], [H, top - 3.1, -2.4], [-H, top - 3.1, -2.4]], [[-H, top + 0.5, 0.9], [H, top + 0.5, 0.9], [H, top + 0.5, -2.4], [-H, top + 0.5, -2.4]], CONCRETE);
   for (const k of [-1, 1]) { const r = (w: number, h: number, d: number) => { const a = k * H, b = k * (H - w); return [[Math.min(a, b), h, 0.9], [Math.max(a, b), h, 0.9], [Math.max(a, b), h, -d], [Math.min(a, b), h, -d]]; }; solid(p, r(3.9, 0, 5.4), r(2.7, top - 3.1, 3.4), CONCRETE); }
   for (const [x, z] of [[rx - 1, rz + 1], [lx + 1, lz + 1]]) p.add(box(1.8, back - 1, 1.8, x, (back - 1) / 2, z), CONCRETE);
   // waffle ceiling, twin columns with rust-red braces, and the curved cream walls of the booking hall
   for (let x = -H + 4; x < H - 3; x += 4.1) for (const [z0, z1] of [[-3, -10], [-10, -17]]) if (Math.abs(x) < Math.abs(edge(z1, x > 0)) - 1) solid(p, [[x - 0.2, y(z0) - 1.9, z0], [x + 0.2, y(z0) - 1.9, z0], [x + 0.2, y(z1) - 1.9, z1], [x - 0.2, y(z1) - 1.9, z1]], [[x - 0.2, y(z0) - 1, z0], [x + 0.2, y(z0) - 1, z0], [x + 0.2, y(z1) - 1, z1], [x - 0.2, y(z1) - 1, z1]], "#77736a");
   for (const x of [-2.6, 2.6]) p.add(new THREE.CylinderGeometry(0.62, 0.62, 15, 14).translate(x, 7.5, -10), GREY);
   for (let i = 0; i < 3; i++) { const h = 3 + i * 3.6, k = i % 2 ? 1 : -1; bar(p, [-2.6 * k, h, 9.6], [2.6 * k, h + 3.4, 9.6], 0.55, RUST); }
-  const wall = (x: number, z: number, r: number, a: number, b: number, h: number) => p.add(new THREE.CylinderGeometry(r, r, h, 20, 1, false, a, b).translate(x, h / 2, z), CREAM);
+  const wall = (x: number, z: number, r: number, a: number, b: number, h: number) => glow.add(new THREE.CylinderGeometry(r, r, h, 20, 1, false, a, b).translate(x, h / 2, z), CREAM);
   wall(-9.5, -15.5, 6.4, 0, Math.PI * 2, 8.4); wall(9, -17, 5.4, 0, Math.PI * 2, 7.2); p.add(box(Math.abs(rx - lx) + 7, 8.4, 6, (rx + lx) / 2, 4.2, end + 9), CREAM); p.add(box(9, 3.6, 0.2, 0, 1.9, end + 12.1), DARK);
   // low slab across the entrance on rust-red posts
   p.add(box(W + 13, 0.9, 3, -2.5, 4.5, 4.6), PALE); for (let x = -H - 7; x <= H + 2; x += 7.4) p.add(box(0.75, 4.1, 0.75, x, 2.05, 4.6), RUST);
   p.add(box(W + 6, 0.35, 11, 0, 0.17, 1.5), "#b7b2a6");
   const m = new THREE.Matrix4().makeBasis(new THREE.Vector3(X[0], 0, -X[1]), new THREE.Vector3(0, 1, 0), new THREE.Vector3(Z[0], 0, -Z[1])).setPosition(mid[0], 0, -mid[1]);
-  const names = new THREE.Group(); names.applyMatrix4(m);
+  lamp.place(glow, m); const names = new THREE.Group(); names.applyMatrix4(m);
   const hi = letters("खारघर", 2.3), en = letters("KHARGHAR", 2); hi.m.position.set(-H + 3 + hi.w / 2, top - 1.25, 0.96); en.m.position.set(H - 3 - en.w / 2, top - 1.3, 0.96); names.add(hi.m, en.m); g.add(names);
   return { p, m };
 }
 
-export function stationModel(data: StationData, M: { roof: THREE.Material; shop: THREE.Material }) {
-  const s = data.model, g = new THREE.Group(), p = new Parts(), r = pairs(s.deck), us = r.map((q) => q[0]), vs = r.map((q) => q[1]);
+export function stationModel(data: StationData, M: { roof: THREE.Material; shop: THREE.Material; lamplit: THREE.Material }) {
+  const s = data.model, g = new THREE.Group(), p = new Parts(), lamp = new Parts(), r = pairs(s.deck), us = r.map((q) => q[0]), vs = r.map((q) => q[1]);
   const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
   g.position.set(s.at[0], -0.3, -s.at[1]); g.rotation.y = s.turn;
-  const block = (a: number, b: number, c: number, d: number, h0: number, h1: number, k: string) => p.add(box(b - a, h1 - h0, d - c, (a + b) / 2, (h0 + h1) / 2, -(c + d) / 2), k);
+  const block = (a: number, b: number, c: number, d: number, h0: number, h1: number, k: string, to = p) => to.add(box(b - a, h1 - h0, d - c, (a + b) / 2, (h0 + h1) / 2, -(c + d) / 2), k);
 
   // Station building: platforms and flared columns under one broad concrete roof that carries the car park
   const [[ru, rv], [tu, tv]] = pairs(s.ramp), gate = [tu - 4.4, tu + 4.4];
@@ -99,11 +99,11 @@ export function stationModel(data: StationData, M: { roof: THREE.Material; shop:
   for (let u = u0 + 8.5; u < u1; u += 17) block(u - 0.35, u + 0.35, v0 + 0.4, v1 - 0.4, UNDER - 0.55, UNDER, "#8b877e");
   for (const q of s.platforms) {
     const c = pairs(q), a = Math.min(...c.map((k) => k[1])), b = Math.max(...c.map((k) => k[1])), m = (a + b) / 2;
-    block(u0 + 3, u1 - 3, a, b, 0, 1.1, "#8f8b83"); for (const e of [a, b - 0.5]) block(u0 + 3, u1 - 3, e, e + 0.5, 1.1, 1.14, "#c08a5a");
-    for (let u = u0 + 8.5; u < u1; u += 17) p.add(new THREE.LatheGeometry([[0.95, 1.1], [0.95, 2.6], [0.62, 2.7], [0.62, 4.6], [1.5, UNDER]].map(([x, y]) => new THREE.Vector2(x, y)), 12).translate(u, 0, -m), PALE);
+    block(u0 + 3, u1 - 3, a, b, 0, 1.1, "#8f8b83", lamp); for (const e of [a, b - 0.5]) block(u0 + 3, u1 - 3, e, e + 0.5, 1.1, 1.14, "#c08a5a");
+    for (let u = u0 + 8.5; u < u1; u += 17) lamp.add(new THREE.LatheGeometry([[0.95, 1.1], [0.95, 2.6], [0.62, 2.7], [0.62, 4.6], [1.5, UNDER]].map(([x, y]) => new THREE.Vector2(x, y)), 12).translate(u, 0, -m), PALE);
     for (let u = u0 + 17; u < u1 - 10; u += 34) p.add(box(1.4, 0.5, 0.16, u, 5.2, -m), "#2f86c5").add(box(3, 0.45, 0.7, u + 6, 1.5, -m), "#6d5a4b");
   }
-  for (const [a, b] of [[u0, -70], [-46, 30], [78, u1]]) block(a, b, v1 - 0.5, v1 - 0.2, 0, 4.4, "#cdc3a6"); block(u0, u1, v0 + 0.2, v0 + 0.5, 0, 4.4, "#cdc3a6");
+  for (const [a, b] of [[u0, -70], [-46, 30], [78, u1]]) block(a, b, v1 - 0.5, v1 - 0.2, 0, 4.4, "#cdc3a6", lamp); block(u0, u1, v0 + 0.2, v0 + 0.5, 0, 4.4, "#cdc3a6", lamp);
   for (let u = u0 + 8.5; u < u1; u += 17) for (const v of [v0 + 0.5, v1 - 0.5]) block(u - 0.4, u + 0.4, v - 0.4, v + 0.4, 0, UNDER, CONCRETE);
   s.cores.forEach((q, i) => p.add(extrude([pairs(q)], ROOF, ROOF + (i % 2 ? 3.4 : 3)), i % 2 ? PALE : "#b9b6ad")); // stair and lift rooms on the roof
 
@@ -115,7 +115,7 @@ export function stationModel(data: StationData, M: { roof: THREE.Material; shop:
 
   // Skywalk over the highway with its cable-stayed pylon, the long skywalk beside the road, and the landing at the station
   const [a, b] = pairs(s.skywalk), road = pairs(s.skywalkRoad), far = road[2], k = [far[0] + (far[0] - road[1][0]) * 0.9, far[1] + (far[1] - road[1][1]) * 0.9];
-  bridge(p, a, b, 6, [58, 96]); const posts = Array.from({ length: 12 }, (_, i) => 6 + i * 20); bridge(p, road[0], road[1], 6, posts); bridge(p, road[1], k, 6, posts);
+  bridge(p, lamp, a, b, 6, [58, 96]); const posts = Array.from({ length: 12 }, (_, i) => 6 + i * 20); bridge(p, lamp, road[0], road[1], 6, posts); bridge(p, lamp, road[1], k, 6, posts);
   p.add(box(9.5, 4.6, 9.5, a[0], WALK + 1.7, -a[1]), WHITE).add(box(10.4, 0.5, 10.4, a[0], WALK + 4.2, -a[1]), GREY); for (const x of [-4, 4]) for (const z of [-4, 4]) p.add(box(0.8, WALK, 0.8, a[0] + x, WALK / 2, -a[1] + z), PALE);
   for (const [q, e] of [[road[0], road[1]], [k, road[1]]]) { const l = Math.hypot(e[0] - q[0], e[1] - q[1]), t = [(q[0] - e[0]) / l, (q[1] - e[1]) / l]; bar(p, [q[0], WALK - 0.3, q[1]], [q[0] + t[0] * 13, 0, q[1] + t[1] * 13], 4, PALE, 0.6); }
   s.landing.forEach((q, i) => { const c = pairs(q); p.add(extrude([c], WALK - 0.6, WALK), PALE).add(extrude([c], WALK + 3 + i * 0.7, WALK + 3.5 + i * 0.7), i ? GREY : WHITE); c.forEach(([x, y]) => p.add(box(0.6, WALK + 3 + i * 0.7, 0.6, x, (WALK + 3 + i * 0.7) / 2, -y), PALE)); });
@@ -128,7 +128,7 @@ export function stationModel(data: StationData, M: { roof: THREE.Material; shop:
   p.add(extrude([pairs(s.entry[0])], 0, 4.6), CREAM).add(extrude([pairs(s.entry[0])], 4.6, 5.1), PALE); const porch = pairs(s.entry[1]); p.add(extrude([porch], 4.9, 5.6), PALE); porch.forEach(([x, y]) => p.add(box(0.7, 4.9, 0.7, x, 2.45, -y), RUST)); p.add(extrude([pairs(s.entry[2])], 0, 7), CREAM).add(extrude([pairs(s.entry[2])], 7, 7.6), PALE);
   const shelter = pairs(s.shelter); p.add(extrude([shelter], 4.2, 4.5), "#7fa3c4"); shelter.forEach(([x, y]) => p.add(box(0.3, 4.2, 0.3, x, 2.1, -y), GREY));
   for (const [x, y, turn] of s.buses) { const o = new Parts(); o.add(box(10.6, 2.5, 2.5, 0, 1.75, 0, 0.18), WHITE).add(box(10.64, 0.55, 2.54, 0, 0.85, 0), BLUE).add(box(10.64, 0.85, 2.54, 0, 2.05, 0), "#2b3942").add(box(8, 0.14, 1.9, 0, 3.05, 0), "#dfe6ea"); for (const w of [-3.4, 3.4]) for (const z of [-1.1, 1.1]) o.add(new THREE.CylinderGeometry(0.5, 0.5, 0.3, 10).rotateX(Math.PI / 2).translate(w, 0.5, z), "#1d1f21"); p.place(o, new THREE.Matrix4().makeRotationY(turn).setPosition(x, 0, -y)); }
-  const hall = ticketHall(s, g); p.place(hall.p, hall.m);
+  const hall = ticketHall(s, g, lamp); p.place(hall.p, hall.m);
   for (let i = 0; i < 9; i++) { const o = new Parts(); rickshaw(o, -14 + i * 3.4, -13 - (i % 2) * 0.4, Math.PI / 2); p.place(o, hall.m); }
   // Lights that come on in the evening: over the platforms, along the skywalk, in the ticket hall and on the roof
   const lamps = new Parts();
@@ -137,7 +137,7 @@ export function stationModel(data: StationData, M: { roof: THREE.Material; shop:
   for (const [c, d] of [[a, b], [road[0], road[1]], [road[1], k]]) for (const o of [-1, 1]) { const l = Math.hypot(d[0] - c[0], d[1] - c[1]), e = [(-(d[1] - c[1]) / l) * 3.05 * o, ((d[0] - c[0]) / l) * 3.05 * o]; bar(lamps, [c[0] + e[0], WALK + 2.5, c[1] + e[1]], [d[0] + e[0], WALK + 2.5, d[1] + e[1]], 0.16, WHITE, 0.3); }
   for (let u = -110; u < 130; u += 36) for (const v of [-14.5, 19]) { p.add(box(0.22, 7, 0.22, u, ROOF + 3.5, -v), GREY); lamps.add(box(2.4, 0.2, 0.7, u, ROOF + 7, -v), WHITE); }
   const light = new THREE.Mesh(lamps.build(), M.shop); light.raycast = () => {}; g.add(light);
-  const m = new THREE.Mesh(p.build(), M.roof); m.raycast = () => {}; g.add(m);
+  const m = new THREE.Mesh(p.build(), M.roof), warm = new THREE.Mesh(lamp.build(), M.lamplit); m.raycast = warm.raycast = () => {}; g.add(m, warm); // warm: surfaces lit in the evening
 
   // Parked cars and two-wheelers, on the roof and in the two yards at ground level
   const cores = s.cores.map((q) => pairs(q)), busy = (u: number, v: number) => cores.some((q) => [[0, 0], [3, 0], [-3, 0], [0, 2.5], [0, -2.5]].some(([x, y]) => inside(q, u + x, v + y))) || (Math.abs(u - tu) < 6 && v > 20);

@@ -282,8 +282,11 @@ export function* buildSurroundings(d: Data, M: Materials): Generator<void, THREE
     }
   });
   const stop = landmarks.find((l) => l.kind === "Metro"), here = stop && d.stations.find((q) => Math.hypot(q[0] - stop.at[0], q[1] - stop.at[1]) < 160); // Central Park station is modelled in full; the others stay simple blocks in the same colours
-  if (here) add(metroStation(d.rail.map((q) => pairs(q)), pairs(here)), M.roof);
-  d.stations.forEach((q) => { if (q === here) return; const r = pairs(q), wall = col(CREAM), roof = col(TEAL); r.forEach(([x, y], i) => { const [u, v] = r[(i + 1) % r.length]; [[x, y, 6], [u, v, 6], [u, v, 19], [x, y, 6], [u, v, 19], [x, y, 19]].forEach(([X, Y, h]) => deck.v(X, h, Y, wall)); }); deck.fill(r, 19, roof); });
+  if (here) { const s = metroStation(d.rail.map((q) => pairs(q)), pairs(here)); add(s.p.build(), M.roof); add(s.pane.build(), M.pane); add(s.lamp.build(), M.lamplit); }
+  const halls = new Tris(); // openings of the other stations, at the two ends the track runs through: wall-coloured by day, lit in the evening
+  const across = (a: number[], b: number[]) => { const o = (p: number[], q: number[], e: number[]) => (q[0] - p[0]) * (e[1] - p[1]) - (q[1] - p[1]) * (e[0] - p[0]); return d.rail.some((l) => { const t = pairs(l); return t.some((p, i) => i > 0 && o(a, b, p) * o(a, b, t[i - 1]) < 0 && o(p, t[i - 1], a) * o(p, t[i - 1], b) < 0); }); };
+  d.stations.forEach((q) => { if (q === here) return; const r = pairs(q), wall = col(CREAM), roof = col(TEAL); r.forEach(([x, y], i) => { const [u, v] = r[(i + 1) % r.length], L = Math.hypot(u - x, v - y) || 1, out = [((v - y) / L) * 0.25, ((x - u) / L) * 0.25], at = (d: number) => [x + ((u - x) * d) / L + out[0], y + ((v - y) * d) / L + out[1]], face = (t: Tris, [a, b]: number[], [c, e]: number[], lo: number, hi: number) => [[a, b, lo], [c, e, lo], [c, e, hi], [a, b, lo], [c, e, hi], [a, b, hi]].forEach(([X, Y, h]) => t.v(X, h, Y, wall));
+    face(deck, [x, y], [u, v], 6, 19); if (across([x, y], [u, v])) face(halls, at(1.2), at(L - 1.2), 11.2, 17.8); }); deck.fill(r, 19, roof); }); add(halls.build(), M.lamplit);
   add(deck.build(), M.roof); if (!metro.empty) add(metro.build(), M.roof); yield;
 
   // Trees

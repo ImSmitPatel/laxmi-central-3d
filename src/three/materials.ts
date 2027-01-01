@@ -39,6 +39,11 @@ function sky(night: boolean) {
   return t;
 }
 
+/** Makes the glow follow the vertex colours, so lit walls keep their own colour. */
+function lamplit(m: THREE.MeshStandardMaterial) {
+  m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vColor.rgb;"); };
+  return m;
+}
 /** Neutral wall with windows for the surrounding buildings, 4 bays by 4 storeys. The lit version drives evening windows. */
 function windows(lit: boolean) {
   const t = canvas(256, (c, s) => {
@@ -103,6 +108,8 @@ function create() {
     track: std({ color: "#6b6f74" }), court: std({ color: "#b04a3f", roughness: 0.75 }), play: std({ color: "#d9a457", roughness: 0.95 }), garden: std({ color: "#5d8246", roughness: 1 }),
     ground: std({ color: "#99a077", roughness: 1 }), city: std({ vertexColors: true, map: windows(false), emissive: new THREE.Color("#ffcf8f"), emissiveMap: windows(true), emissiveIntensity: 0, roughness: 0.9 }),
     flat: std({ vertexColors: true, roughness: 1, depthWrite: false }), roof: std({ vertexColors: true, roughness: 1 }),
+    // Evening lighting of the metro and railway stations: panes are dark by day and glow at night; lamplit surfaces glow in their own colours
+    pane: std({ color: "#20262c", roughness: 0.4, emissive: "#ffe0a6", emissiveIntensity: 0 }), lamplit: lamplit(std({ vertexColors: true, roughness: 1, emissive: "#ffdca8", emissiveIntensity: 0 })),
     crown: std({ color: "#ffffff", vertexColors: true, roughness: 1, flatShading: true }),
     pick: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false }),
     skyDay: sky(false), skyNight: sky(true),
@@ -118,5 +125,7 @@ export function setNight(m: Materials, k: number) {
   m.sign.emissiveIntensity = k * 1.1;
   m.shop.emissiveIntensity = 0.08 + k * 1.25;
   m.city.emissiveIntensity = k * 0.9;
+  m.pane.emissiveIntensity = k * 1.4;
+  m.lamplit.emissiveIntensity = k * 0.65;
   m.water.emissiveIntensity = 0.25 + k * 0.6;
 }
