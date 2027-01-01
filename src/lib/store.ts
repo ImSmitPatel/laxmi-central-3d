@@ -2,6 +2,7 @@
 import { create } from "zustand";
 import { levelById, levels, unitById, type Bhk } from "./building";
 import { track } from "./analytics";
+import type { Group } from "./groups";
 
 export type View = "building" | "floor" | "unit";
 export type Preset = "hero" | "entrance" | "facade" | "podium" | "aerial" | "terrace" | "area";
@@ -9,8 +10,8 @@ interface Explorer {
   view: View; level: string | null; unit: string | null; hover: string | null; hoverUnit: string | null;
   night: boolean; exploded: boolean; bhk: Bhk | 0; furniture: boolean; flat: boolean; presenting: boolean; top: boolean; labels: boolean;
   preset: Preset; cameraTick: number;
-  /** Nearby landmarks: labels on or off, and the one the camera is showing. */
-  places: boolean; place: string | null; close: boolean; showPlace: (id: string, close?: boolean) => void;
+  /** Nearby landmarks: the categories whose names are shown, and the one the camera is showing. */
+  groups: Group[]; toggleGroup: (g: Group) => void; place: string | null; close: boolean; showPlace: (id: string, close?: boolean) => void;
   selectLevel: (id: string | null) => void;
   openFloor: (id?: string) => void;
   selectUnit: (id: string | null) => void;
@@ -25,8 +26,14 @@ interface Explorer {
 export const useExplorer = create<Explorer>((set, get) => ({
   view: "building", level: null, unit: null, hover: null, hoverUnit: null,
   night: false, exploded: false, bhk: 0, furniture: true, flat: false, presenting: false, top: false, labels: true,
-  preset: "hero", cameraTick: 0, places: true, place: null, close: false,
-  showPlace: (id, close = false) => { set((s) => ({ place: id, close, places: true, level: null, unit: null, bhk: 0, exploded: false, cameraTick: s.cameraTick + 1 })); track("place_viewed", { place: id }); },
+  preset: "hero", cameraTick: 0, groups: [], place: null, close: false,
+  showPlace: (id, close = false) => { set((s) => ({ place: id, close, level: null, unit: null, bhk: 0, exploded: false, cameraTick: s.cameraTick + 1 })); track("place_viewed", { place: id }); },
+  toggleGroup: (g) => {
+    const s = get(), on = !s.groups.includes(g);
+    set({ groups: on ? [...s.groups, g] : s.groups.filter((x) => x !== g) });
+    if (on && (s.preset !== "area" || s.place)) s.setPreset("area"); // step back to where the places can be seen
+    if (on) track("place_category_shown", { category: g });
+  },
   selectLevel: (id) => { set({ level: id, unit: null, place: null }); if (id) track("floor_selected", { floor: id }); },
   openFloor: (id) => {
     const level = id ?? get().level;

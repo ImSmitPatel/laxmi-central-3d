@@ -6,6 +6,7 @@ import { categoryLabel, levelById, levels, levelSummary, searchUnits, shops, uni
 import { areaNote, flags, site } from "@/lib/config";
 import { metres, residentialPlan, roomList } from "@/lib/plans";
 import { downloadPlan } from "@/lib/download";
+import { groupOf, groups } from "@/lib/groups";
 import { distance, landmarks } from "@/lib/places";
 import { track } from "@/lib/analytics";
 import { useDownload, useEnquiry, useExplorer, type Preset } from "@/lib/store";
@@ -69,6 +70,7 @@ export function ExplorerApp() {
   const title = u && s.view !== "building" ? `Apartment ${u.id}` : shop ? `Shop ${shop.number}` : l ? l.name : site.name;
   // on phones the panel stays closed over a floor or home, and opens when there is a choice to act on
   useEffect(() => { setSheet(s.view === "building" ? !!s.level : s.view === "floor" && !!s.unit); }, [s.view, s.level, s.unit]);
+  const chosen = groups.filter((g) => s.groups.includes(g.id)); // the list follows the categories chosen on the map
   const pickLevel = (id: string) => { if (s.view === "building" && !fail) s.selectLevel(id === s.level ? null : id); else s.openFloor(id); };
 
   return (
@@ -85,6 +87,11 @@ export function ExplorerApp() {
           {l && <button className="tool" aria-current={s.view === "floor"} onClick={() => s.openFloor(l.id)}>{l.name}</button>}
           {u && s.view !== "building" && <button className="tool" aria-current={s.view === "unit"} onClick={() => s.openUnit(u.id)}>{u.id}</button>}
         </nav>
+        {!fail && s.view === "building" && !l && !s.exploded && !s.bhk && (
+          <div role="group" aria-label="Names on the map" className="order-last flex w-full min-w-0 overflow-x-auto md:order-none md:w-auto md:flex-1">
+            <div className="glass pointer-events-auto flex shrink-0 md:mx-auto">{groups.map((g) => <button key={g.id} className="tool" aria-pressed={s.groups.includes(g.id)} onClick={() => s.toggleGroup(g.id)}>{g.name}</button>)}</div>
+          </div>
+        )}
         <div className="glass pointer-events-auto flex flex-wrap">
           <button aria-label="Find a home" className="tool" aria-pressed={find} onClick={() => setFind(!find)}><Icon name="search" /><span className="hidden sm:inline">Find a home</span></button>
           {!fail && <button className="tool" aria-pressed={s.night} onClick={() => s.set({ night: !s.night })} aria-label="Evening lighting"><Icon name={s.night ? "moon" : "sun"} /><span className="hidden lg:inline">{s.night ? "Evening" : "Day"}</span></button>}
@@ -126,8 +133,8 @@ export function ExplorerApp() {
               <h3 className="mt-4 font-sans text-sm font-semibold">Show homes by size</h3>
               <div className="mt-2 grid grid-cols-3 gap-1.5">{([2, 3, 4] as Bhk[]).map((b) => <button key={b} className="tool border border-emerald-700" aria-pressed={s.bhk === b} onClick={() => s.set({ bhk: s.bhk === b ? 0 : b })}>{b} BHK</button>)}</div>
               {!!s.bhk && <p className="mt-2 text-[.85em]" role="status">{searchUnits({ bhk: s.bhk }).length} homes of this size, highlighted in gold.</p>}
-              <h3 className="mt-4 font-sans text-sm font-semibold">Nearby places</h3>
-              <ul className="mt-1">{landmarks.filter((p) => !p.proposed).map((p) => <li key={p.id}><button className="tool w-full justify-between! gap-3 px-2! text-left" aria-pressed={s.place === p.id} onClick={() => s.showPlace(p.id)}><span className="whitespace-normal">{p.name}</span><span className="shrink-0 tabular-nums opacity-80">{distance(p.dist)}</span></button>{s.place === p.id && <button className="tool w-full border border-gold" onClick={() => s.showPlace(p.id, !s.close)}>{s.close ? "See it with the tower" : "Look closer"}</button>}</li>)}</ul>
+              <h3 className="mt-4 font-sans text-sm font-semibold">{chosen.length ? chosen.map((g) => g.name).join(", ") : "Nearby places"}</h3>
+              <ul className="mt-1">{landmarks.filter((p) => !p.proposed && (!chosen.length || p.id === s.place || s.groups.includes(groupOf(p)!))).map((p) => <li key={p.id}><button className="tool w-full justify-between! gap-3 px-2! text-left" aria-pressed={s.place === p.id} onClick={() => s.showPlace(p.id)}><span className="whitespace-normal">{p.name}</span><span className="shrink-0 tabular-nums opacity-80">{distance(p.dist)}</span></button>{s.place === p.id && <button className="tool w-full border border-gold" onClick={() => s.showPlace(p.id, !s.close)}>{s.close ? "See it with the tower" : "Look closer"}</button>}</li>)}</ul>
               <p className="mt-2 text-xs text-emerald-200">Straight-line distances. Areas with a dashed outline are proposed and not built yet. Heights of surrounding buildings are approximate. Map data © <a className="link" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.</p>
             </>
           )}
@@ -138,7 +145,7 @@ export function ExplorerApp() {
       {!s.presenting || s.view !== "building" ? (
         <div className="glass absolute inset-x-3 bottom-3 z-20 flex overflow-x-auto md:inset-x-auto md:left-1/2 md:max-w-[calc(100%-8rem)] md:-translate-x-1/2" role="toolbar" aria-label="View controls">
           {s.view === "building" ? (
-            <>{presets.map(([k, t]) => <button key={k} className="tool" aria-pressed={s.preset === k && !l && !s.place} onClick={() => s.setPreset(k)}>{t}</button>)}<button className="tool" aria-pressed={s.exploded} onClick={() => s.set({ exploded: !s.exploded, place: null })}><Icon name="layers" />Separate floors</button><button className="tool" aria-pressed={s.places} onClick={() => s.set({ places: !s.places })}><Icon name="tag" />Place names</button><button className="tool" onClick={() => { s.selectLevel(null); s.set({ bhk: 0, exploded: false }); s.resetCamera(); }}><Icon name="reset" />Reset</button></>
+            <>{presets.map(([k, t]) => <button key={k} className="tool" aria-pressed={s.preset === k && !l && !s.place} onClick={() => s.setPreset(k)}>{t}</button>)}<button className="tool" aria-pressed={s.exploded} onClick={() => s.set({ exploded: !s.exploded, place: null })}><Icon name="layers" />Separate floors</button><button className="tool" onClick={() => { s.selectLevel(null); s.set({ bhk: 0, exploded: false, groups: [] }); s.resetCamera(); }}><Icon name="reset" />Reset</button></>
           ) : (
             <>
               {s.view === "floor" && <><button className="tool" disabled={l?.id === "G"} onClick={() => s.step(-1)} aria-label="Floor below"><Icon name="down" /></button><button className="tool" disabled={l?.id === "T"} onClick={() => s.step(1)} aria-label="Floor above"><Icon name="up" /></button></>}

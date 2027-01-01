@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { levels, searchUnits, shops, unitById, units, unitsOn } from "../src/lib/building.ts";
+import { groupOf, groups } from "../src/lib/groups.ts";
 import { checkCaptcha, newCaptcha } from "../src/lib/captcha.ts";
 import { downloadSchema, enquirySchema } from "../src/lib/enquiry.ts";
 
@@ -79,6 +80,11 @@ test("map labels never overlap, leave the screen or cover the controls", () => {
   }
 });
 
+test("every place on the map belongs to exactly one category", () => {
+  const landmarks: { name: string; kind: string; proposed?: boolean }[] = JSON.parse(readFileSync(new URL("../src/data/landmarks.json", import.meta.url), "utf8"));
+  for (const l of landmarks.filter((x) => !x.proposed)) assert.equal(groups.filter((g) => g.kinds.includes(l.kind)).length, 1, l.name);
+  for (const g of groups) assert.ok(landmarks.some((l) => groupOf(l) === g.id), g.name);
+});
 test("download form needs all details and a correct, unexpired sum", () => {
   const ok = { name: "Test Person", email: "test@example.com", phone: "98765 43210", captcha: "7", item: "Project brochure" };
   assert.equal(downloadSchema.safeParse(ok).success, true);

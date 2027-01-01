@@ -12,6 +12,7 @@ import { apartment, cached, floorModels, type Model } from "@/three/interiors";
 import { extrude, ribbon } from "@/three/kit";
 import { materials, setNight } from "@/three/materials";
 import { placeLabels, type Rect, type Shift } from "@/lib/labels";
+import { groupOf } from "@/lib/groups";
 import { distance, landmarks } from "@/lib/places";
 import { Html } from "./Html";
 import { buildAirport, buildSurroundings, loadAirport, loadSurroundings } from "@/three/surroundings";
@@ -186,7 +187,7 @@ function makeExterior() {
 }
 /** True when the tower stands between the camera and a label. */
 const tower = new THREE.Box3(new THREE.Vector3(-22, 0, -18), new THREE.Vector3(22, 88, 18)), ray = new THREE.Ray(), hit = new THREE.Vector3();
-const POLE: Record<string, number> = { "central-park": 260, "kharghar-valley-golf-course": 165, "iskcon-temple": 85, "central-park-metro-station": 60, "bd-somani-international-school": 95, "pandavkada-waterfalls": 60, "driving-range-waterfall": 60, "kharghar-railway-station": 150 };
+const POLE: Record<string, number> = { "central-park": 130, "kharghar-valley-golf-course": 165, "iskcon-temple": 85, "central-park-metro-station": 60, "bd-somani-international-school": 95, "pandavkada-waterfalls": 60, "driving-range-waterfall": 60, "kharghar-railway-station": 150 };
 /** Labels on screen. Html positions each one at its marker; LabelLayout then shifts them apart. */
 const tags = new Map<string, { el: HTMLElement; at: THREE.Vector3; rank: number }>();
 function Tag({ id, at, rank, children }: { id: string; at: THREE.Vector3; rank: number; children: React.ReactNode }) {
@@ -268,7 +269,7 @@ function Place({ l, bare }: { l: (typeof landmarks)[number]; bare: boolean }) {
   );
 }
 const pole = new THREE.MeshBasicMaterial({ color: "#d3ad68" });
-/** Road names lie on the ground and belong to the place name layer. */
+/** Road names lie on the ground, shown with Transport. */
 let roadCache: RoadNames | null = null;
 function Roads() {
   const [names] = useState(() => (roadCache ??= roadNames()));
@@ -280,7 +281,7 @@ let city$: Promise<THREE.Group> | null = null, airport$: Promise<THREE.Group> | 
 /** Ground south of the station that comes with the airport. */
 const SOUTH = new THREE.Box3(new THREE.Vector3(-5300, -1, 2600), new THREE.Vector3(3600, 40, 9300)), sight = new THREE.Frustum(), lens = new THREE.Matrix4();
 function Surroundings() {
-  const { places, level, exploded, bhk, preset, place } = useExplorer(), { gl, camera, scene, invalidate } = useThree(), [city, setCity] = useState(cityCache), [south, setSouth] = useState(airportCache), [wanted, want] = useState(false);
+  const { groups, level, exploded, bhk, preset, place } = useExplorer(), { gl, camera, scene, invalidate } = useThree(), [city, setCity] = useState(cityCache), [south, setSouth] = useState(airportCache), [wanted, want] = useState(false);
   useEffect(() => {
     if (cityCache) return;
     let live = true;
@@ -302,16 +303,16 @@ function Surroundings() {
     const k = THREE.MathUtils.smoothstep(camera.position.z, 3800, 7000), fog = scene.fog as THREE.Fog | null; if (fog) { fog.near = 1100 + 1900 * k; fog.far = 6200 + 4800 * k; }
     if (!wanted && !airportCache && camera.position.y > 120 && SOUTH.distanceToPoint(camera.position) < 4200 && sight.setFromProjectionMatrix(lens.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)).intersectsBox(SOUTH)) want(true);
   });
-  const labels = places && !level && !exploded && !bhk;
-  useEffect(() => { gl.shadowMap.needsUpdate = true; invalidate(); }, [city, south, labels, gl, invalidate]);
+  const labels = !level && !exploded && !bhk;
+  useEffect(() => { gl.shadowMap.needsUpdate = true; invalidate(); }, [city, south, labels, groups, gl, invalidate]);
   if (!city) return null;
   return (
     <>
       <primitive object={city} />
       {south && <primitive object={south} />}
-      {labels && landmarks.filter((l) => !l.proposed && l.kind !== "Fuel" && (l.id === AIRPORT || far || near ? l.id === place : true)).map((l) => <Place key={l.id} l={l} bare={near} />)}
+      {labels && landmarks.filter((l) => !l.proposed && l.kind !== "Fuel" && (l.id === place || (l.id !== AIRPORT && !far && !near && groups.includes(groupOf(l)!)))).map((l) => <Place key={l.id} l={l} bare={near} />)}
       {labels && (preset === "area" || place) && <Tag id="site" at={sitePoint} rank={1}><div className="place3d is-site"><b>Laxmi Central</b></div></Tag>}
-      {labels && <Roads />}
+      {labels && (groups.includes("transport") || groupOf(landmarks.find((l) => l.id === place)) === "transport") && <Roads />}
       {labels && <LabelLayout />}
     </>
   );
