@@ -179,6 +179,12 @@ test("the airport keeps its real size and place south of Kharghar", () => {
   assert.equal(a.cargo.length, 2); const plan = readFileSync(new URL("../src/three/airportPlan.ts", import.meta.url), "utf8"); assert.ok(!/three"|extrude|box\(/.test(plan), "planned parts stay flat on the ground");
 });
 
+test("Sector 24 park walks are lined with trees that stay off the walks and water", () => {
+  const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")), d = read("../public/data/surroundings.json"), ring = read("../src/data/landmarks.json").find((x: any) => x.id === "central-park-sector-24").ring;
+  const within = (x: number, y: number, r: number[]) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > y !== r[j + 1] > y && x < ((r[j] - r[i]) * (y - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
+  const t = d.trees.filter((q: number[]) => within(q[0], q[1], ring)); assert.ok(t.length > 150, `only ${t.length} trees`);
+  for (const [x, y] of t) assert.ok(![...d.walks, ...d.water].some((q: number[]) => within(x, y, q)), `tree on a walk or in water at ${x}, ${y}`);
+});
 test("Central Park metro station has two tracks running through it for the parked train", () => {
   const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")), d = read("../public/data/surroundings.json"), m = read("../src/data/landmarks.json").find((x: any) => x.kind === "Metro");
   const near = d.stations.filter((q: number[]) => Math.hypot(q[0] - m.at[0], q[1] - m.at[1]) < 160); assert.equal(near.length, 1);
