@@ -1,12 +1,12 @@
 import * as THREE from "three";
-import { hash, type Parts } from "./kit";
+import { hash } from "./kit";
 
 type P = [x: number, h: number, y: number];
 interface Sink { v(x: number, h: number, y: number, k: THREE.Color): void }
 const cols = (...c: string[]) => c.map((k) => new THREE.Color(k));
 
 const ROCK = cols("#4f484a", "#5d5554", "#443f42"), BANK = cols("#7f8a4f", "#8b8455", "#74864b"), GREEN = cols("#728f4b", "#759250", "#6f8e49");
-const [TAR, DIRT, PATH, BLACK, YELLOW, POST] = cols("#5a5a59", "#b39672", "#c9c4b6", "#2f2f2d", "#d9a62e", "#a9aeb0");
+const [TAR, DIRT, PATH, BLACK, YELLOW] = cols("#5a5a59", "#b39672", "#c9c4b6", "#2f2f2d", "#d9a62e");
 const PAVED = 485, GAP = 4, FOOT = 8.4, rocky = (h: number) => THREE.MathUtils.smoothstep(h, 2.6, 4);
 
 /** Draws four-sided faces, each turned to face `n`. */
@@ -25,7 +25,7 @@ const quads = (out: Sink) => {
  * The road to the Driving Range Waterfall, cut into the hill south of the golf course. `way` has a row every 4 m: x, y, direction to the hill,
  * road level, height of the cut face, ground 14, 19 and 24 m into the hill, and ground 20 m out on the other side (0 where the land is level).
  */
-export function hillRoad(way: number[][], out: Sink, posts: Parts) {
+export function hillRoad(way: number[][], out: Sink) {
   const quad = quads(out), up: P = [0, 1, 0], on = (q: number[], off: number, h: number): P => [q[0] + q[2] * off, h, q[1] + q[3] * off];
   const topOff = (h: number) => FOOT + 0.9 * rocky(h) + Math.min(4.4, h * 1.3) * (1 - rocky(h)), ROWS = 4;
   const face = (q: number[], i: number, k: number): P => { const t = k / ROWS, [L, H] = [q[4], q[5]], rough = k ? (hash(i, k) - 0.5) * (0.4 + 1.1 * rocky(H)) : 0; return on(q, FOOT + (topOff(H) - FOOT) * t + rough, L + 0.3 + H * t + (k === ROWS ? (hash(i, 31) - 0.4) * 0.16 * H : 0)); };
@@ -39,11 +39,6 @@ export function hillRoad(way: number[][], out: Sink, posts: Parts) {
         quad(p(s, near, 0.65), p(e, near, 0.65), p(e, far, 0.65), p(s, far, 0.65), c, up); quad(p(s, near, 0.3), p(e, near, 0.3), p(e, near, 0.65), p(s, near, 0.65), c, near > 0 ? out2 : [a[2], 0, a[3]]);
       }
       flat(4.4, 7.7, 0.62, PATH); flat(7.7, FOOT + 0.8, 0.62, BANK[1], 0.3);
-      if (i % 8 === 4) { // street lights stand on the golf course side
-        const [x, , y] = on(a, -5.2, 0), r = Math.atan2(a[3], a[2]);
-        posts.add(new THREE.CylinderGeometry(0.09, 0.14, 9, 6).translate(x, a[4] + 4.5, -y), POST);
-        posts.add(new THREE.BoxGeometry(2.6, 0.12, 0.16).translate(1.2, 0, 0).rotateY(r).translate(x, a[4] + 9, -y), POST);
-      }
     } else flat(W, FOOT + 0.8, 0.3, BANK[i % 3]);
     if (a[9] || b[9]) quad(on(a, -W, a[4] + 0.3), on(b, -W, b[4] + 0.3), on(b, -20, b[9]), on(a, -20, a[9]), GREEN[i % 3], up); // made ground on the low side
     for (let k = 0; k < ROWS; k++) quad(face(a, i, k), face(b, i + 1, k), face(b, i + 1, k + 1), face(a, i, k + 1), rock > 0.35 && (k < ROWS - 1 || hash(i, 5) > 0.55) ? ROCK[Math.floor(hash(i + k * 5, 3) * 3)] : BANK[Math.floor(hash(i, k) * 3)], out2);

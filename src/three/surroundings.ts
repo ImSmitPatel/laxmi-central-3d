@@ -216,7 +216,7 @@ export function buildSurroundings(d: Data, M: Materials) {
   d.streams.forEach((q) => lay(q, 2, brook, 0.7, 6));
   // roads that climb the foot of the hills
   d.roads.forEach((q) => { lay([q[0] + 3.4, ...q.slice(1)], 2, [edge], 0.8, 5); lay(q, 2, [q[0] > 8 ? main : tar], 1.1, 5); });
-  const lamps = new Parts(); hillRoad(d.hillway, wet, lamps); add(lamps.build(), M.roof);
+  hillRoad(d.hillway, wet);
   for (const q of d.falls) { // walk down the cliff by height and find the rock face at each step
     const pts: number[][] = []; for (let i = 1; i + 2 < q.length; i += 3) pts.push(q.slice(i, i + 3));
     const face = (y: number, h: number) => { let x = q[0]; while (x < q[0] + 90 && height(x + 0.5, y) > h) x += 0.5; return x + 1.8; };
