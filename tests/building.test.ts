@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { levels, searchUnits, shops, unitById, units, unitsOn } from "../src/lib/building.ts";
 import { groupOf, groups } from "../src/lib/groups.ts";
+import { metroRun, pointAt, TRAIN, TRAINS, trainsAt } from "../src/three/metroRun.ts";
 import { checkCaptcha, newCaptcha } from "../src/lib/captcha.ts";
 import { downloadSchema, enquirySchema } from "../src/lib/enquiry.ts";
 
@@ -226,9 +227,24 @@ test("Sector 24 park walks are lined with trees that stay off the walks and wate
   const t = d.trees.filter((q: number[]) => within(q[0], q[1], ring)); assert.ok(t.length > 150, `only ${t.length} trees`);
   for (const [x, y] of t) assert.ok(![...d.walks, ...d.water].some((q: number[]) => within(x, y, q)), `tree on a walk or in water at ${x}, ${y}`);
 });
-test("Central Park metro station has two tracks running through it for the parked train", () => {
+test("Central Park metro station has two tracks running through it for the trains", () => {
   const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")), d = read("../public/data/surroundings.json"), m = read("../src/data/landmarks.json").find((x: any) => x.kind === "Metro");
   const near = d.stations.filter((q: number[]) => Math.hypot(q[0] - m.at[0], q[1] - m.at[1]) < 160); assert.equal(near.length, 1);
   const xs = [0, 2, 4, 6].map((i) => near[0][i]), through = d.rail.filter((r: number[]) => r.some((_, i) => i % 2 === 0 && i + 3 < r.length && (r[i + 1] - m.at[1]) * (r[i + 3] - m.at[1]) < 0 && r[i] > Math.min(...xs) - 30 && r[i] < Math.max(...xs) + 30));
   assert.equal(through.length, 2);
+});
+test("six metro trains run between the first and last station, three each way, without touching", () => {
+  const two = (a: number[]) => Array.from({ length: a.length / 2 }, (_, i) => [a[2 * i], a[2 * i + 1]] as [number, number]), maps = ["surroundings", "station"].map((n) => JSON.parse(readFileSync(new URL(`../public/data/${n}.json`, import.meta.url), "utf8")));
+  const run = metroRun(maps.flatMap((d) => d.rail).map(two), maps.flatMap((d) => d.stations).map(two))!; assert.ok(run);
+  for (const k of [run.up, run.down]) { assert.equal(k.stops.length, 8); assert.ok(k.stops[0] > TRAIN && k.far[k.far.length - 1] - k.stops[7] > TRAIN, "room for a whole train at both ends"); }
+  const ends = [run.up.stops[0], run.up.stops[7]].map((s) => pointAt(run.up, s)); let old = trainsAt(run, 0);
+  for (let t = 0.25; t < run.loop + 1; t += 0.25) {
+    const now = trainsAt(run, t); assert.equal(now.length, TRAINS); assert.ok(Math.abs(now.filter((w) => w.track === run.up).length - 3) <= 1, `uneven at ${t}`);
+    now.forEach((w, i) => {
+      if (w.track === old[i].track) { assert.ok(w.at - old[i].at >= 0 && w.at - old[i].at < 6.2, `jump at ${t}`); }
+      else assert.ok(ends.some((e) => { const p = pointAt(w.track, w.at); return Math.hypot(p[0] - e[0], p[1] - e[1]) < 8; }), `turned round outside a station at ${t}`);
+      for (const o of now) if (o !== w && o.track === w.track) assert.ok(Math.abs(o.at - w.at) > TRAIN + 50, `too close at ${t}`);
+    });
+    old = now;
+  }
 });

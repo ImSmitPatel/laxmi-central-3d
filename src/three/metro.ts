@@ -1,8 +1,10 @@
 import * as THREE from "three";
 import type { Ring } from "@/lib/plans";
 import { box, Parts } from "./kit";
+import type { Materials } from "./materials";
+import { pointAt, TRAIN, TRAINS, trainsAt, type Run } from "./metroRun";
 
-/** Central Park metro station with open ends, and a parked three-coach train leaving it. Colours and shapes follow the client's photo; sizes are approximate. */
+/** Central Park metro station with open ends, and the three-coach trains that run through it. Colours and shapes follow the client's photo; sizes are approximate. */
 const DECK = 11, RAIL = DECK + 0.2, COACH = 21.6, GAP = 0.7, W = 1.45; // metres: viaduct top, rail top, coach length, gangway, half a coach's width
 const SILVER = "#868e96", DARK = "#20262c", PINK = "#e0387f", RED = "#e2323c", STEEL = "#7d858c", TRUSS = "#e9e6d8";
 /** Wall and roof colours shared by every metro station. */
@@ -49,11 +51,6 @@ function coach(panels: string[], nose: boolean, pantograph: boolean) {
   return o;
 }
 
-/** A point this far along a line, in site metres. */
-function along(line: Ring, d: number): [number, number] {
-  for (let i = 0; i + 1 < line.length; i++) { const [a, b] = [line[i], line[i + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (d <= L || i + 2 === line.length) return [a[0] + ((b[0] - a[0]) * d) / L, a[1] + ((b[1] - a[1]) * d) / L]; d -= L; }
-  return line[0];
-}
 /** Local axes at a point of the line: +z looks towards `to`. */
 const facing = (at: number[], to: number[], h: number) => new THREE.Matrix4().makeRotationY(Math.atan2(to[0] - at[0], -(to[1] - at[1]))).setPosition(at[0], h, -at[1]);
 
@@ -89,14 +86,23 @@ export function metroStation(rail: Ring[], station: Ring) {
   const bar = (a: [number, number], c: [number, number], z: number, t: number) => { const d = Math.hypot(c[0] - a[0], c[1] - a[1]); b.add(new THREE.BoxGeometry(d + t, t, t).rotateZ(Math.atan2(c[1] - a[1], c[0] - a[0])).translate((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, z), TRUSS); };
   for (const z of [2.7, -L - 2.7]) for (let k = 0; k < N; k++) { bar(arc(k, 0.05), arc(k + 1, 0.05), z, 0.35); bar(arc(k, -1.5), arc(k + 1, -1.5), z, 0.28); bar(arc(k, k % 2 ? 0 : -1.5), arc(k + 1, k % 2 ? -1.5 : 0), z, 0.16); }
   placeAll(all, hall, facing(south, [2 * south[0] - north[0], 2 * south[1] - north[1]], 0));
-
-  // Train on the eastern track, heading south (trains keep left); its last coach is still under the roof
-  const line = lines[lines.length - 1]; if (!line) return all;
-  const nose = 70 + L + 52; // distance along the track from its northern end
-  PANELS.forEach((c, i) => {
-    const front = along(line, nose - i * (COACH + GAP)), back = along(line, nose - i * (COACH + GAP) - COACH), last = i === PANELS.length - 1;
-    placeAll(all, coach(last ? [...c].reverse() : c, i !== 1, i === 1), last ? facing(back, front, RAIL).multiply(new THREE.Matrix4().makeRotationY(Math.PI)) : facing(front, [2 * front[0] - back[0], 2 * front[1] - back[1]], RAIL));
-    if (i) { const a = along(line, nose - i * (COACH + GAP) + GAP / 2); p.place(new Parts().add(box(2.1, 2.5, GAP + 0.1, 0, 2.1, 0), "#2e3338"), facing(a, [2 * a[0] - back[0], 2 * a[1] - back[1]], RAIL)); }
-  });
   return all;
+}
+
+/** Six trains on the line. Each kind of coach is drawn once and repeated, so they cost little. `place` moves them to where they are after t seconds. */
+export function metroTrains(run: Run, M: Materials) {
+  const g = new THREE.Group(), turned = new THREE.Matrix4().makeRotationY(Math.PI);
+  const cars = PANELS.map((c, i) => {
+    const o = coach(i === 2 ? [...c].reverse() : c, i !== 1, i === 1); if (i === 1) for (const z of [GAP / 2, -COACH - GAP / 2]) o.p.add(box(2.1, 2.5, GAP + 0.1, 0, 2.1, z), "#2e3338"); // gangways either side of the middle coach
+    return ([[o.p, M.roof], [o.pane, M.pane], [o.lamp, M.lamplit]] as const).filter(([q]) => !q.empty).map(([q, mat]) => { const m = new THREE.InstancedMesh(q.build(), mat, TRAINS); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.receiveShadow = true; m.raycast = () => {}; g.add(m); return m; });
+  });
+  const place = (t: number) => {
+    trainsAt(run, t).forEach(({ track, at }, n) => cars.forEach((meshes, i) => {
+      const nose = at + TRAIN / 2 - i * (COACH + GAP), front = pointAt(track, nose), back = pointAt(track, nose - COACH);
+      const m = i === 2 ? facing(back, front, RAIL).multiply(turned) : facing(front, [2 * front[0] - back[0], 2 * front[1] - back[1]], RAIL);
+      meshes.forEach((q) => q.setMatrixAt(n, m));
+    }));
+    cars.flat().forEach((q) => { q.instanceMatrix.needsUpdate = true; });
+  };
+  place(0); return { group: g, place };
 }

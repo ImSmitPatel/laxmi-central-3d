@@ -12,7 +12,8 @@ import { flyovers } from "./flyover";
 import { paintStation, stationModel, trackMasts, type StationData } from "./station";
 import { gardenFittings, paintGarden, type Garden } from "./garden";
 import { paintPlayground, playgroundFittings, type Playground } from "./playground";
-import { CREAM, metroStation, TEAL } from "./metro";
+import { CREAM, metroStation, metroTrains, TEAL } from "./metro";
+import { metroRun, nextCall, pointAt, trainsAt } from "./metroRun";
 import { airport, paintAirport, paintField, planNames, type AirportData } from "./airport";
 import type { Materials } from "./materials";
 
@@ -146,6 +147,8 @@ function groundText(text: string, width: number, under?: string) {
   return m;
 }
 
+/** The moving metro trains: `place` puts them where they are after this many seconds, `at` only says where that is, `next` is the wait for a train at Central Park station. */
+export interface Trains { place: (t: number) => void; at: (t: number) => [number, number][]; next: (t: number) => number }
 /** Built in small steps; run it with inStages. */
 export function* buildSurroundings(d: Data, M: Materials): Generator<void, THREE.Group> {
   const g = new THREE.Group();
@@ -283,6 +286,8 @@ export function* buildSurroundings(d: Data, M: Materials): Generator<void, THREE
   });
   const stop = landmarks.find((l) => l.kind === "Metro"), here = stop && d.stations.find((q) => Math.hypot(q[0] - stop.at[0], q[1] - stop.at[1]) < 160); // Central Park station is modelled in full; the others stay simple blocks in the same colours
   if (here) { const s = metroStation(d.rail.map((q) => pairs(q)), pairs(here)); add(s.p.build(), M.roof); add(s.pane.build(), M.pane); add(s.lamp.build(), M.lamplit); }
+  const run = metroRun(d.rail.map((q) => pairs(q)), d.stations.map((q) => pairs(q)), here && pairs(here));
+  if (run) { const t = metroTrains(run, M); g.add(t.group); g.userData.trains = { place: t.place, at: (s: number) => trainsAt(run, s).map(({ track, at }) => pointAt(track, at)), next: (s: number) => nextCall(run, s) } satisfies Trains; }
   const halls = new Tris(); // openings of the other stations, at the two ends the track runs through: wall-coloured by day, lit in the evening
   const across = (a: number[], b: number[]) => { const o = (p: number[], q: number[], e: number[]) => (q[0] - p[0]) * (e[1] - p[1]) - (q[1] - p[1]) * (e[0] - p[0]); return d.rail.some((l) => { const t = pairs(l); return t.some((p, i) => i > 0 && o(a, b, p) * o(a, b, t[i - 1]) < 0 && o(p, t[i - 1], a) * o(p, t[i - 1], b) < 0); }); };
   d.stations.forEach((q) => { if (q === here) return; const r = pairs(q), wall = col(CREAM), roof = col(TEAL); r.forEach(([x, y], i) => { const [u, v] = r[(i + 1) % r.length], L = Math.hypot(u - x, v - y) || 1, out = [((v - y) / L) * 0.25, ((x - u) / L) * 0.25], at = (d: number) => [x + ((u - x) * d) / L + out[0], y + ((v - y) * d) / L + out[1]], face = (t: Tris, [a, b]: number[], [c, e]: number[], lo: number, hi: number) => [[a, b, lo], [c, e, lo], [c, e, hi], [a, b, lo], [c, e, hi], [a, b, hi]].forEach(([X, Y, h]) => t.v(X, h, Y, wall));

@@ -38,6 +38,7 @@ Set `NEXT_PUBLIC_SITE_URL` to the live address before deploying: canonical links
 | Terminal 1, and the parts of the airport plan not built yet (flat ground markings only) | `src/three/terminal.ts`, `src/three/airportPlan.ts` |
 | Sector 19 Playground: paths, skating ring and courts | `tools/osm/playground.json` (the client's marks) and `tools/osm/playground.py` (run it after `build.py` and `station.py`) |
 | Highway east of the airport drawn plain, the one beside it cut short | `tools/osm/highways.py` (run it after `airport.py`) |
+| Moving metro trains: how many, speed, stops and turning round | `src/three/metroRun.ts` |
 | Internal lanes left out, by sector | `tools/osm/lanes.py` (run it after `build.py` and `station.py`) |
 | Children's Park, Sector 19: pond, amphitheatre, shelters and play area | `tools/osm/garden.json` and `tools/osm/garden.py` (run it after `build.py` and `station.py`) |
 | Trees along the Central Park, Sector 24 walks | `tools/osm/avenue.py` (run it after `build.py` and `station.py`) |

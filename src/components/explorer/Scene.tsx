@@ -15,7 +15,7 @@ import { placeLabels, type Rect, type Shift } from "@/lib/labels";
 import { groupOf } from "@/lib/groups";
 import { distance, landmarks } from "@/lib/places";
 import { Html } from "./Html";
-import { buildAirport, buildSurroundings, loadAirport, loadSurroundings } from "@/three/surroundings";
+import { buildAirport, buildSurroundings, loadAirport, loadSurroundings, type Trains } from "@/three/surroundings";
 import { inStages } from "@/three/stages";
 import { roadNames, type RoadNames } from "@/three/roadNames";
 
@@ -279,6 +279,31 @@ function Roads() {
   useFrame(({ camera }) => names.face(camera));
   return <primitive object={names.group} />;
 }
+/** Keeps the metro trains moving. The picture is redrawn only while a train is in view and has moved far enough to notice, so a still map stays still. */
+let metroClock = 0;
+function MetroTrains({ trains }: { trains: Trains }) {
+  const { gl, camera, size, invalidate } = useThree(), place = useExplorer((s) => s.place), close = useExplorer((s) => s.close);
+  useEffect(() => { // someone opening the metro station should not wait at an empty track: the clock skips ahead to a train about to leave towards them
+    if (!reduced() && landmarks.find((l) => l.id === place)?.kind === "Metro") metroClock += trains.next(metroClock);
+  }, [place, close, trains]);
+  useEffect(() => {
+    if (reduced()) return;
+    const ball = new THREE.Sphere(new THREE.Vector3(), 36), view = new THREE.Frustum(), m = new THREE.Matrix4(), gap = size.width < 800 ? 30 : 15; // at most about 30 pictures a second on phones
+    let id = 0, last = performance.now(), drawn = trains.at(metroClock), stamp = 0, shown = true;
+    const seen = new IntersectionObserver(([e]) => { shown = e.isIntersecting; }); seen.observe(gl.domElement);
+    const step = (now: number) => {
+      id = requestAnimationFrame(step); metroClock += Math.min(now - last, 100) / 1000; last = now;
+      if (!shown || now - stamp < gap) return;
+      const at = trains.at(metroClock), scale = size.height / (2 * Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360));
+      view.setFromProjectionMatrix(m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      const moved = at.some(([x, y], i) => { ball.center.set(x, 13, -y); return (Math.hypot(x - drawn[i][0], y - drawn[i][1]) * scale) / camera.position.distanceTo(ball.center) > 0.5 && view.intersectsSphere(ball); });
+      if (moved) { trains.place(metroClock); drawn = at; stamp = now; invalidate(); }
+    };
+    id = requestAnimationFrame(step);
+    return () => { cancelAnimationFrame(id); seen.disconnect(); };
+  }, [trains, gl, camera, size, invalidate]);
+  return null;
+}
 /** The real neighbourhood. It loads after the tower is on screen, and the tower still works if it cannot load. */
 let city$: Promise<THREE.Group> | null = null, airport$: Promise<THREE.Group> | null = null, cityCache: THREE.Group | null = null, airportCache: THREE.Group | null = null;
 /** Ground south of the station that comes with the airport. */
@@ -312,6 +337,7 @@ function Surroundings() {
   return (
     <>
       <primitive object={city} />
+      {city.userData.trains && <MetroTrains trains={city.userData.trains} />}
       {south && <primitive object={south} />}
       {labels && landmarks.filter((l) => !l.proposed && l.kind !== "Fuel" && (l.id === place || (l.id !== AIRPORT && !far && !near && groups.includes(groupOf(l)!)))).map((l) => <Place key={l.id} l={l} bare={near} />)}
       {labels && (preset === "area" || place) && <Tag id="site" at={sitePoint} rank={1}><div className="place3d is-site"><b>Laxmi Central</b></div></Tag>}
