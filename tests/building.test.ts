@@ -152,3 +152,10 @@ test("Kharghar railway station sits on its tracks beside the highway", () => {
   for (const b of s.buildings) { const r = pts(b, 2); assert.ok(r.reduce((k, [x, y], i) => { const [u, v] = r[(i + 1) % r.length]; return k + x * v - u * y; }, 0) > 0, "inside-out building"); }
   const seen = new Set(main.buildings.map((b: number[]) => `${b[2]},${b[3]}`)); assert.ok(!s.buildings.some((b: number[]) => seen.has(`${b[2]},${b[3]}`)), "building drawn twice");
 });
+
+test("Kopra Flyover lifts the highway over the crossing road and meets the ground at both ends", async () => {
+  const { flyoverHeight } = await import("../src/three/flyoverLine.ts");
+  assert.ok(flyoverHeight(-400, -1622) > 5, "no clearance over the crossing road");
+  assert.ok(flyoverHeight(-1151, -2285) > 7, "Kharghar Flyover changed");
+  for (const [x, y] of [[-528, -1736], [-279, -1525], [-136, -1490]]) assert.ok(flyoverHeight(x, y) < 0.1, "flyover ends in the air");
+});

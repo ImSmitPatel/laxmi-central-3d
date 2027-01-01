@@ -8,6 +8,7 @@ import { amphitheatre } from "./amphitheatre";
 import { fuelStation } from "./fuelStation";
 import { PARK_GROUND, parkPlanting, parkStructures, type ParkData } from "./centralPark";
 import { paintGrounds, schoolFittings, type SchoolGrounds } from "./schoolGrounds";
+import { flyovers } from "./flyover";
 import { paintStation, stationModel, trackMasts, type StationData } from "./station";
 import type { Materials } from "./materials";
 
@@ -280,6 +281,7 @@ export function buildSurroundings(d: Data, M: Materials) {
   ["#2f5a37", "#3b6b3f"].forEach((c, k) => plant(pine(c), d.pines.filter((_, i) => i % 2 === k), 1.21));
   g.add(fuelStation(M.roof)); g.add(parkPlanting(d.centralPark, M.crown)); add(parkStructures(d.centralPark), M.roof).position.y = -0.3;
   add(schoolFittings(d.schools), M.roof);
+  g.add(flyovers(M));
   if (d.station) { g.add(stationModel(d.station, M)); add(trackMasts(d.station), M.roof); }
   const amph = add(amphitheatre(), M.roof, 0, true); amph.position.set(d.amph[0], -0.3, -d.amph[1]); amph.rotation.y = d.amph[2];
   const iskcon = add(temple(), M.roof); iskcon.position.set(d.temple[0], -0.3, -d.temple[1]); iskcon.rotation.y = d.temple[2];
