@@ -179,6 +179,14 @@ test("the airport keeps its real size and place south of Kharghar", () => {
   assert.equal(a.cargo.length, 2); const plan = readFileSync(new URL("../src/three/airportPlan.ts", import.meta.url), "utf8"); assert.ok(!/three"|extrude|box\(/.test(plan), "planned parts stay flat on the ground");
 });
 
+test("the highway east of the airport is two plain carriageways and the one beside it stops short", () => {
+  const roads: number[][] = JSON.parse(readFileSync(new URL("../public/data/airport.json", import.meta.url), "utf8")).roads;
+  // where roads cross a level line, west to east
+  const at = (y: number, x0: number, x1: number) => roads.flatMap((r) => { const o: number[] = []; for (let i = 1; i + 3 < r.length; i += 2) if (r[i + 1] > y !== r[i + 3] > y) o.push(r[i] + ((y - r[i + 1]) / (r[i + 3] - r[i + 1])) * (r[i + 2] - r[i])); return o; }).filter((x) => x > x0 && x < x1).sort((a, b) => a - b);
+  for (const y of [-4300, -4700, -5000, -5300, -5700, -6000, -6400, -6700]) { const x = at(y, y < -6500 ? 2180 : 2240, 3250); assert.equal(x.length, 2, `carriageways at ${y}: ${x}`); assert.ok(x[1] - x[0] > 15 && x[1] - x[0] < 30, `gap at ${y}`); }
+  assert.equal(at(-4000, 3300, 3600).length, 2); for (const y of [-4200, -4700, -5200, -5440]) assert.equal(at(y, 3250, 3600).length, 0, `highway left at ${y}`);
+});
+
 test("Sector 19 Playground has its marked courts inside the park, clear of trees and the joggers' path", () => {
   const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")), d = read("../public/data/surroundings.json"), g = d.playground, ring = read("../src/data/landmarks.json").find((x: any) => x.id === "sector-19-playground").ring;
   const within = (x: number, y: number, r: number[]) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > y !== r[j + 1] > y && x < ((r[j] - r[i]) * (y - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
