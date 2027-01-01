@@ -193,6 +193,14 @@ test("Sector 19 Playground has its marked courts inside the park, clear of trees
   assert.ok(!within(g.block[0], g.block[1], g.jog), "the building is not part of the garden");
   for (const [x, y] of d.trees) for (const q of [g.multi, g.pickle, g.badminton, g.volley, g.block]) assert.ok(!within(x, y, q), `tree on a court at ${x}, ${y}`);
 });
+test("Children's Park, Sector 19 keeps its structures inside the park and trees off them", () => {
+  const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")), d = read("../public/data/surroundings.json"), g = d.garden, ring = read("../src/data/landmarks.json").find((x: any) => x.id === "children-s-park-sector-19").ring;
+  const within = (x: number, y: number, r: number[]) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > y !== r[j + 1] > y && x < ((r[j] - r[i]) * (y - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
+  for (const q of [g.plaza, g.play, g.walk, ...g.lawns, ...g.paths]) for (let i = 0; i < q.length; i += 2) assert.ok(within(q[i], q[i + 1], ring), `outside the park at ${q[i]}, ${q[i + 1]}`);
+  for (const q of [g.tower, g.swings, g.climber]) assert.ok(within(q[0], q[1], g.play), "play equipment off the play area");
+  const clear: number[][] = [[...g.pond.slice(0, 2), g.pond[2] + 1], [...g.stage, 11], [...g.gazebo.slice(0, 2), g.gazebo[2] + 1], ...g.shelters.map((s: number[]) => [s[0], s[1], Math.max(s[2], s[3]) / 2 + 1])];
+  for (const [x, y] of d.trees) { for (const q of [g.plaza, g.play, ...g.lawns]) assert.ok(!within(x, y, q), `tree at ${x}, ${y}`); for (const [u, v, r] of clear) assert.ok(Math.hypot(x - u, y - v) > r, `tree on a structure at ${x}, ${y}`); }
+});
 test("Sector 24 park walks are lined with trees that stay off the walks and water", () => {
   const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")), d = read("../public/data/surroundings.json"), ring = read("../src/data/landmarks.json").find((x: any) => x.id === "central-park-sector-24").ring;
   const within = (x: number, y: number, r: number[]) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > y !== r[j + 1] > y && x < ((r[j] - r[i]) * (y - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };

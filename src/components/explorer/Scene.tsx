@@ -37,6 +37,7 @@ function placeShot(id: string, close: boolean): { pos: V; at: V } {
   if (close && id === "central-park") return { at: [x - 30, 0, -y + 75], pos: [x + 235, 225, -y - 125] }; // the amphitheatre with the park around it
   if (close && l.kind === "Metro") return { at: [x - 1, 13, -y + 92], pos: [x + 42, 40, -y + 168] }; // the train leaving the south end
   if (close && l.id === "sector-19-playground") return { at: [x + 34, 0, -y + 20], pos: [x + 62, 185, -y + 150] };
+  if (close && l.id === "children-s-park-sector-19") return { at: [x + 12, 0, -y + 6], pos: [x + 34, 92, -y + 92] };
   if (close && l.kind === "Rail") return { at: [x + 5, 0, -y - 35], pos: [x - 15, 175, -y - 370] }; // across the highway: skywalk and ticket building in front, car park roof behind
   if (l.kind === "Airport") return close ? { at: [x + 15, 8, -y + 5], pos: [x - 490, 145, -y + 30] } : { at: [x + 230, 0, -y - 120], pos: [x + 550, 1900, -y + 2950] }; // whole airport from the south, north up like a map; close up from the entrance side, like the client's photo
   if (close) { const r = { Golf: 900, Park: 420, Temple: 250, Hospital: 640 }[l.kind] ?? 260, n = l.kind === "Temple" ? 25 : 0; return { at: [x, h + 8, -y - n], pos: [x + r * 0.42, h + r * 0.5, -y - n - r * 0.8] }; }
