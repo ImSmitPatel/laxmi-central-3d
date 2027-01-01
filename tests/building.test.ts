@@ -150,6 +150,9 @@ test("Kharghar railway station sits on its tracks beside the highway", () => {
   const under = (r: number[], from: number) => pts(r, from).some(([x, y]) => { const [u, v] = own(x, y); return Math.abs(u) < 135 && Math.abs(v) < 35; });
   assert.ok(!s.buildings.some((b: number[]) => under(b, 2)) && !s.roads.some((r: number[]) => under(r, 1)) && !s.trees.some((t: number[]) => under(t, 0)), "building, road or tree inside the station");
   for (const b of s.buildings) { const r = pts(b, 2); assert.ok(r.reduce((k, [x, y], i) => { const [u, v] = r[(i + 1) % r.length]; return k + x * v - u * y; }, 0) > 0, "inside-out building"); }
+  const west = (x: number, y: number) => (x < -2540 && y < -2100) || (x < -2175 && y < -2460 && y > -3200);
+  assert.ok(![...s.buildings, ...main.buildings].some((b: number[]) => pts(b, 2).every(([x, y]) => west(x, y))) && ![...s.roads, ...main.roads].some((r: number[]) => r[0] < 14 && pts(r, 1).some(([x, y]) => west(x, y))) && ![...s.trees, ...main.trees].some(([x, y]: number[]) => west(x, y)), "only the highway, metro and railway belong west of the station");
+  assert.ok(s.roads.some((r: number[]) => r[0] === 14 && pts(r, 1).some(([x]) => x < -4000)) && s.rail.some((r: number[]) => pts(r).some(([x]) => x < -3500)), "highway or metro missing west of the station");
   const seen = new Set(main.buildings.map((b: number[]) => `${b[2]},${b[3]}`)); assert.ok(!s.buildings.some((b: number[]) => seen.has(`${b[2]},${b[3]}`)), "building drawn twice");
 });
 
