@@ -188,13 +188,19 @@ const POLE: Record<string, number> = { "central-park": 260, "kharghar-valley-gol
 /** Labels on screen. Html positions each one at its marker; LabelLayout then shifts them apart. */
 const tags = new Map<string, { el: HTMLElement; at: THREE.Vector3; rank: number }>();
 function Tag({ id, at, rank, children }: { id: string; at: THREE.Vector3; rank: number; children: React.ReactNode }) {
-  const el = useRef<HTMLDivElement>(null), invalidate = useThree((s) => s.invalidate);
-  return <Html position={at} center zIndexRange={[4, 0]} style={{ pointerEvents: "none" }}><TagBody el={el} onMount={() => { tags.set(id, { el: el.current!, at, rank }); invalidate(); return () => { tags.delete(id); invalidate(); }; }} deps={[id, at, rank]}>{children}</TagBody></Html>;
+  const invalidate = useThree((s) => s.invalidate);
+  return <Html position={at} center zIndexRange={[4, 0]} style={{ pointerEvents: "none" }}><TagBody id={id} at={at} rank={rank} invalidate={invalidate}>{children}</TagBody></Html>;
 }
-function TagBody({ el, onMount, deps, children }: { el: React.RefObject<HTMLDivElement | null>; onMount: () => () => void; deps: [string, THREE.Vector3, number]; children: React.ReactNode }) {
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(onMount, deps);
-  return <div ref={el} className="tag-shift" style={{ visibility: "hidden" }}>{children}</div>;
+/** Html removes an old label a moment after its replacement is drawn, so two copies can overlap. Each keeps its own element and removes only its own entry. */
+function TagBody({ id, at, rank, invalidate, children }: { id: string; at: THREE.Vector3; rank: number; invalidate: () => void; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const tag = { el, at, rank };
+    tags.set(id, tag); invalidate();
+    return () => { if (tags.get(id) === tag) tags.delete(id); invalidate(); };
+  }, [id, at, rank, invalidate]);
+  return <div ref={ref} className="tag-shift" style={{ visibility: "hidden" }}>{children}</div>;
 }
 /** A label inside a floor or home, at [x, height, z]. */
 function Note({ id, p: [x, y, z], rank = 3, children }: { id: string; p: V; rank?: number; children: React.ReactNode }) {
