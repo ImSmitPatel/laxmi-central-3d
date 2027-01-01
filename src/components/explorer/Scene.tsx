@@ -15,6 +15,7 @@ import { placeLabels, type Rect, type Shift } from "@/lib/labels";
 import { distance, landmarks } from "@/lib/places";
 import { Html } from "./Html";
 import { buildSurroundings, loadSurroundings } from "@/three/surroundings";
+import { roadNames, type RoadNames } from "@/three/roadNames";
 
 type V = [number, number, number];
 const VIEWS: Record<Preset, { pos: V; at: V }> = {
@@ -258,6 +259,13 @@ function Place({ l, bare }: { l: (typeof landmarks)[number]; bare: boolean }) {
   );
 }
 const pole = new THREE.MeshBasicMaterial({ color: "#d3ad68" });
+/** Road names lie on the ground and belong to the place name layer. */
+let roadCache: RoadNames | null = null;
+function Roads() {
+  const [names] = useState(() => (roadCache ??= roadNames()));
+  useFrame(({ camera }) => names.face(camera));
+  return <primitive object={names.group} />;
+}
 /** The real neighbourhood. It loads after the tower is on screen, and the tower still works if it cannot load. */
 let cityCache: ReturnType<typeof buildSurroundings> | null = null;
 function Surroundings() {
@@ -277,6 +285,7 @@ function Surroundings() {
       <primitive object={city.group} />
       {labels && landmarks.filter((l) => !l.proposed && l.kind !== "Fuel" && (!near || l.id === place)).map((l) => <Place key={l.id} l={l} bare={near} />)}
       {labels && (preset === "area" || place) && <Tag id="site" at={sitePoint} rank={1}><div className="place3d is-site"><b>Laxmi Central</b></div></Tag>}
+      {labels && <Roads />}
       {labels && <LabelLayout />}
     </>
   );
