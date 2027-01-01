@@ -1,8 +1,9 @@
+import { TOUR } from "../src/lib/tour.ts";
 import { placeLabels } from "../src/lib/labels.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { levels, searchUnits, shops, unitById, units, unitsOn } from "../src/lib/building.ts";
+import { levelById, levels, searchUnits, shops, unitById, units, unitsOn } from "../src/lib/building.ts";
 import { groupOf, groups } from "../src/lib/groups.ts";
 import { metroRun, pointAt, TRAIN, TRAINS, trainsAt } from "../src/three/metroRun.ts";
 import { checkCaptcha, newCaptcha } from "../src/lib/captcha.ts";
@@ -247,4 +248,22 @@ test("six metro trains run between the first and last station, three each way, w
     });
     old = now;
   }
+});
+
+test("the guided tour shows real places, floors and homes, and its facts match the building", () => {
+  const places: { id: string; kind: string; dist: number }[] = JSON.parse(readFileSync(new URL("../src/data/landmarks.json", import.meta.url), "utf8"));
+  const ids = new Set<string>(places.map((l) => l.id)), stop = (id: string) => TOUR.find((s) => s.id === id)!;
+  for (const { look, seconds } of TOUR) {
+    if (look.place) assert.ok(ids.has(look.place), look.place);
+    if (look.floor) assert.ok(levelById.has(look.floor));
+    if (look.unit) assert.ok(unitById.has(look.unit));
+    assert.ok(seconds >= 8, "time to arrive and read");
+  }
+  const all = [...unitById.values()], n = (b: number) => all.filter((u) => u.bhk === b).length, schools = places.filter((l) => l.kind === "School");
+  assert.match(stop("welcome").text, new RegExp(`^${all.length} homes and ${shops.length} shops on ${levels.length} levels`));
+  assert.match(stop("levels").text, new RegExp(`${n(2)} with two bedrooms, ${n(3)} with three and ${n(4)} with four`));
+  assert.ok(schools.length === 4 && schools.every((l) => l.dist < 700));
+  assert.equal(Math.round(places.find((l) => l.id === stop("metro").look.place)!.dist / 10) * 10, 380);
+  assert.deepEqual(["two", "three", "four"].map((k) => unitById.get(stop(k).look.unit!)!.bhk), [2, 3, 4]);
+  assert.doesNotMatch(TOUR.map((s) => s.title + s.text + s.note).join(" "), /sq|carpet|monsoon/i); // flat areas are never shown
 });

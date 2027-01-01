@@ -12,6 +12,7 @@ import { track } from "@/lib/analytics";
 import { useDownload, useEnquiry, useExplorer, type Preset } from "@/lib/store";
 import { Icon } from "../Icon";
 import { PlanSVG } from "../PlanSVG";
+import { Tour } from "./Tour";
 
 const Scene = dynamic(() => import("./Scene"), { ssr: false });
 const presets: [Preset, string][] = [["hero", "Full building"], ["entrance", "Entrance"], ["facade", "Other façade"], ["podium", "Amenity podium"], ["aerial", "Bird’s eye"], ["terrace", "Terrace"], ["area", "Neighbourhood"]];
@@ -50,14 +51,19 @@ export function ExplorerApp() {
     if (!checked) return;
     const q = new URLSearchParams(); if (s.view === "unit" && u) q.set("unit", u.id); else if (s.view === "floor" && s.level) q.set("floor", s.level);
     // moving between building, floor and home adds a Back step; stepping through floors does not
-    history[depth.current === s.view ? "replaceState" : "pushState"](null, "", q.size ? `?${q}` : location.pathname);
+    history[depth.current === s.view || s.tour !== null ? "replaceState" : "pushState"](null, "", q.size ? `?${q}` : location.pathname);
     depth.current = s.view;
-  }, [checked, s.view, s.level, u]);
-  useEffect(() => { const f = () => { const on = !!document.fullscreenElement; setFull(on); if (!on) useExplorer.getState().set({ presenting: false }); }; document.addEventListener("fullscreenchange", f); return () => document.removeEventListener("fullscreenchange", f); }, []);
+  }, [checked, s.view, s.level, s.tour, u]);
+  useEffect(() => { const f = () => { const on = !!document.fullscreenElement; setFull(on); if (!on) { const x = useExplorer.getState(); x.set({ presenting: false }); if (x.tour !== null) x.endTour(); } }; document.addEventListener("fullscreenchange", f); return () => document.removeEventListener("fullscreenchange", f); }, []);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (document.querySelector("dialog[open]") || /INPUT|SELECT|TEXTAREA/.test((e.target as HTMLElement).tagName)) return;
       const x = useExplorer.getState();
+      if (x.tour !== null) {
+        const d = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 }[e.key]; // also what hand-held presentation remotes send
+        if (d) { e.preventDefault(); x.goTour(x.tour + d); } else if (e.key === " " && !(e.target as HTMLElement).closest("button, a")) { e.preventDefault(); x.playTour(); } else if (e.key === "Escape") x.endTour();
+        return;
+      }
       if (e.key === "PageUp" || (x.presenting && e.key === "ArrowUp")) { e.preventDefault(); x.step(1); }
       if (e.key === "PageDown" || (x.presenting && e.key === "ArrowDown")) { e.preventDefault(); x.step(-1); }
       if (e.key === "Escape") { if (x.view !== "building") x.back(); else if (x.level) x.selectLevel(null); else x.set({ presenting: false }); }
@@ -65,7 +71,7 @@ export function ExplorerApp() {
     addEventListener("keydown", key); return () => removeEventListener("keydown", key);
   }, []);
   const fullscreen = async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else await root.current?.requestFullscreen(); } catch { /* not offered on some phones */ } };
-  const present = async () => { const on = !s.presenting; s.set({ presenting: on }); try { if (on && !document.fullscreenElement) await root.current?.requestFullscreen(); else if (!on && document.fullscreenElement) await document.exitFullscreen(); } catch { /* the page-filling layout still applies */ } };
+  const present = async () => { const on = !s.presenting; s.set({ presenting: on }); if (!on && s.tour !== null) s.endTour(); try { if (on && !document.fullscreenElement) await root.current?.requestFullscreen(); else if (!on && document.fullscreenElement) await document.exitFullscreen(); } catch { /* the page-filling layout still applies */ } };
   const plan2d = (s.flat || fail) && l && s.view !== "building";
   const title = u && s.view !== "building" ? `Apartment ${u.id}` : shop ? `Shop ${shop.number}` : l ? l.name : site.name;
   // on phones the panel stays closed over a floor or home, and opens when there is a choice to act on
@@ -73,8 +79,11 @@ export function ExplorerApp() {
   const chosen = groups.filter((g) => s.groups.includes(g.id)); // the list follows the categories chosen on the map
   const pickLevel = (id: string) => { if (s.view === "building" && !fail) s.selectLevel(id === s.level ? null : id); else s.openFloor(id); };
 
+  const touring = s.tour !== null && s.playing; // while the tour plays, only the model and the caption are on screen
+  const takeOver = (e: React.SyntheticEvent) => { if (touring && !(e.target as HTMLElement).closest("[data-tour], dialog")) s.set({ playing: false }); };
+
   return (
-    <div ref={root} className={`explorer ${s.presenting ? "presenting" : ""}`} data-ready={ready || undefined}>
+    <div ref={root} className={`explorer ${s.presenting ? "presenting" : ""} ${touring ? "touring" : ""}`} data-ready={ready || undefined} onPointerDownCapture={takeOver} onWheelCapture={takeOver}>
       {checked && !fail && <Boundary onFail={() => { setFail(true); if (useExplorer.getState().view === "building") useExplorer.getState().openFloor("12"); }}><Scene onReady={onReady} /></Boundary>}
       {!ready && !fail && <div role="status" className="absolute inset-0 z-10 grid place-items-center bg-emerald-900 text-ivory"><div className="text-center"><img src="/images/logo-eden.webp" alt="" className="mx-auto w-40" /><p className="mt-6 text-sm">Building the 3D model…</p></div></div>}
       {plan2d && <div className="absolute inset-0 z-[6] grid place-items-center overflow-auto bg-ivory px-4 pb-44 pt-20 md:pb-20 md:pl-28 md:pr-88"><PlanSVG svgRef={svg} level={l} unit={s.unit} only={s.view === "unit" ? s.unit ?? undefined : undefined} onSelect={s.view === "floor" ? s.selectUnit : undefined} className="max-h-full w-full" /></div>}
@@ -142,7 +151,9 @@ export function ExplorerApp() {
       </aside>
 
       {/* View tools */}
-      {!s.presenting || s.view !== "building" ? (
+      {s.tour !== null ? <Tour /> : s.presenting && s.view === "building" && !l && !fail && ready ? (
+        <button type="button" className="btn btn-gold absolute bottom-6 left-1/2 z-20 -translate-x-1/2 text-lg" onClick={s.playTour}><Icon name="play" />Start guided tour</button>
+      ) : !s.presenting || s.view !== "building" ? (
         <div className="glass absolute inset-x-3 bottom-3 z-20 flex overflow-x-auto md:inset-x-auto md:left-1/2 md:max-w-[calc(100%-8rem)] md:-translate-x-1/2" role="toolbar" aria-label="View controls">
           {s.view === "building" ? (
             <>{presets.map(([k, t]) => <button key={k} className="tool" aria-pressed={s.preset === k && !l && !s.place} onClick={() => s.setPreset(k)}>{t}</button>)}<button className="tool" aria-pressed={s.exploded} onClick={() => s.set({ exploded: !s.exploded, place: null })}><Icon name="layers" />Separate floors</button><button className="tool" onClick={() => { s.selectLevel(null); s.set({ bhk: 0, exploded: false, groups: [] }); s.resetCamera(); }}><Icon name="reset" />Reset</button></>

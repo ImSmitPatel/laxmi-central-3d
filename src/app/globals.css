@@ -52,6 +52,7 @@ p { text-wrap: pretty; }
 .explorer:fullscreen, .explorer.presenting { height: 100dvh; }
 .explorer.presenting { position: fixed; inset: 0; z-index: 60; }
 .explorer canvas { touch-action: none; }
+.explorer.touring > :is(nav, aside), .explorer.touring > div.pointer-events-none { display: none; } /* tools step aside while the guided tour plays */
 .glass { background: rgb(4 42 32 / .9); color: var(--color-ivory); backdrop-filter: blur(10px); }
 .tool { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; gap: .45rem; min-width: 2.75rem; min-height: 2.75rem; padding: .3rem .8rem; font-size: .82rem; font-weight: 500; color: var(--color-ivory); cursor: pointer; white-space: nowrap; transition: background-color .2s, color .2s; }
 .tool:hover { background: var(--color-emerald-700); }

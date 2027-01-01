@@ -27,6 +27,7 @@ const VIEWS: Record<Preset, { pos: V; at: V }> = {
   podium: { pos: [22, 52, 74], at: [0, 14, 4] },
   aerial: { pos: [62, 190, 150], at: [0, 40, 0] },
   area: { pos: [640, 400, 620], at: [-380, 0, -60] },
+  schools: { pos: [60, 1080, 1130], at: [-190, 0, -90] }, // all four schools, for the guided tour
   terrace: { pos: [50, 122, 52], at: [0, 79, -6] },
 };
 /** Looks from behind the tower towards a landmark, so both stay in view. */
@@ -68,19 +69,21 @@ function unitShot(id: string, aspect: number, top: boolean): { pos: V; at: V } {
 function Rig({ stage, setStage, onSlow }: { stage: Stage; setStage: (s: Stage) => void; onSlow: () => void }) {
   const { camera, size, invalidate } = useThree();
   const controls = useRef<Orbit>(null);
-  const { view, level, unit, preset, place, close, cameraTick, top, exploded, presenting } = useExplorer();
-  const wide = !exploded && !level && (!!place || preset === "area");
-  const tween = useRef<{ t: number; dur: number; p0: THREE.Vector3; a0: THREE.Vector3; p1: THREE.Vector3; a1: THREE.Vector3; done?: () => void } | null>(null);
+  const { view, level, unit, preset, place, close, cameraTick, top, exploded, presenting, tour, playing } = useExplorer(), touring = tour !== null;
+  const wide = !exploded && !level && (!!place || preset === "area" || preset === "schools");
+  const tween = useRef<{ t: number; dur: number; p0: THREE.Vector3; a0: THREE.Vector3; p1: THREE.Vector3; a1: THREE.Vector3; arc: number; done?: () => void } | null>(null);
   const first = useRef(true);
   const idle = useRef(0);
   const pace = useRef({ n: 0, sum: 0 });
+  const offset = useRef<{ now: [number, number]; to: [number, number]; size: unknown }>({ now: [0, 0], to: [0, 0], size: null });
 
   useEffect(() => {
     const c = controls.current;
     if (!c) return;
     const aspect = size.width / size.height;
     const go = (s: { pos: V; at: V }, dur: number, done?: () => void) => {
-      tween.current = { t: 0, dur: reduced() || first.current ? 0.001 : dur, p0: camera.position.clone(), a0: c.target.clone(), p1: new THREE.Vector3(...s.pos), a1: new THREE.Vector3(...s.at), done };
+      const p0 = camera.position.clone(), p1 = new THREE.Vector3(...s.pos); // the tour travels slowly, and rises on the way so it passes over the tower and not through it
+      tween.current = { t: 0, dur: reduced() || first.current ? 0.001 : dur * (touring ? 2.5 : 1), p0, a0: c.target.clone(), p1, a1: new THREE.Vector3(...s.at), arc: touring && view === "building" && stage.kind === "building" ? p0.distanceTo(p1) * 0.16 : 0, done };
       first.current = false;
       invalidate();
     };
@@ -103,6 +106,7 @@ function Rig({ stage, setStage, onSlow }: { stage: Stage; setStage: (s: Stage) =
       return;
     }
     const l = levelById.get(level!)!, shot = view === "floor" ? floorShot(l, aspect, top) : unitShot(unit!, aspect, top);
+    if (touring) shot.pos = shot.pos.map((p, i) => shot.at[i] + (p - shot.at[i]) * 1.2) as V; // room for the caption beside it
     if (stage.kind === "building") go(lift(shot, l.elevation), 1.15, () => { drop(l.elevation); setStage(want); });
     else if (view === "unit" && stage.kind === "floor") go(shot, 0.9, () => setStage(want));
     else { setStage(want); go(shot, 0.9); }
@@ -112,28 +116,33 @@ function Rig({ stage, setStage, onSlow }: { stage: Stage; setStage: (s: Stage) =
 
   // centre the model in the space left beside the floor list and information panel
   useEffect(() => {
-    const c = camera as THREE.PerspectiveCamera, x = size.width >= 1024 && !presenting ? 118 : 0, y = size.width < 768 ? size.height * 0.045 : 0;
-    c.setViewOffset(size.width, size.height, x, y, size.width, size.height); invalidate();
-  }, [camera, size, presenting, invalidate]);
+    const c = camera as THREE.PerspectiveCamera, caption = touring && playing && size.width >= 768, o = offset.current;
+    o.to = [caption ? size.width * -0.15 : size.width >= 1024 && !presenting ? 118 : 0, caption ? size.height * 0.03 : size.width < 768 ? size.height * 0.045 : 0];
+    if (!touring || reduced() || o.size !== size) o.now = [...o.to]; // glides only when the tour is paused or carried on
+    o.size = size; c.setViewOffset(size.width, size.height, ...o.now, size.width, size.height); invalidate();
+  }, [camera, size, presenting, touring, playing, invalidate]);
 
   useFrame((_, dt) => {
     const c = controls.current, t = tween.current;
     if (!c) return;
     const cam = camera as THREE.PerspectiveCamera, near = THREE.MathUtils.clamp(camera.position.distanceTo(c.target) * 0.02, 0.5, 12);
     if (Math.abs(near - cam.near) > cam.near * 0.15) { cam.near = near; cam.updateProjectionMatrix(); } // keeps depth precise from a room to the hills
+    const o = offset.current, ox = o.to[0] - o.now[0], oy = o.to[1] - o.now[1];
+    if (Math.abs(ox) + Math.abs(oy) > 0.5) { const k = Math.min(1, dt * 4); o.now = [o.now[0] + ox * k, o.now[1] + oy * k]; cam.setViewOffset(size.width, size.height, ...o.now, size.width, size.height); invalidate(); }
     if (t) {
       // frame pacing is only meaningful while animating, because idle frames are not drawn
       const p = pace.current; if (dt < 0.25) { p.n++; p.sum += dt; } // longer gaps are a covered window, not a slow device
       if (p.n >= 45) { if (p.sum / p.n > 1 / 26) onSlow(); p.n = p.sum = 0; }
       t.t = Math.min(1, t.t + Math.min(dt, 0.1) / t.dur);
       const k = ease(t.t);
-      camera.position.lerpVectors(t.p0, t.p1, k); c.target.lerpVectors(t.a0, t.a1, k);
+      camera.position.lerpVectors(t.p0, t.p1, k); camera.position.y += Math.sin(Math.PI * k) * t.arc; c.target.lerpVectors(t.a0, t.a1, k);
       c.enabled = false;
       if (t.t >= 1) { tween.current = null; c.enabled = true; t.done?.(); }
       c.update(); invalidate();
       return;
     }
-    if (presenting && stage.kind === "building" && !reduced()) { // slow turntable once the display has been left alone
+    if (touring) { c.autoRotate = false; if (playing && !reduced()) { camera.position.sub(c.target).applyAxisAngle(camera.up, Math.min(dt, 0.1) * 0.022).add(c.target); c.update(); invalidate(); } } // a slow drift, the same on every screen
+    else if (presenting && stage.kind === "building" && !reduced()) { // slow turntable once the display has been left alone
       idle.current += dt;
       c.autoRotate = idle.current > 6; c.autoRotateSpeed = 0.5; c.update(); invalidate();
     } else c.autoRotate = false;
@@ -284,7 +293,7 @@ let metroClock = 0;
 function MetroTrains({ trains }: { trains: Trains }) {
   const { gl, camera, size, invalidate } = useThree(), place = useExplorer((s) => s.place), close = useExplorer((s) => s.close);
   useEffect(() => { // someone opening the metro station should not wait at an empty track: the clock skips ahead to a train about to leave towards them
-    if (!reduced() && landmarks.find((l) => l.id === place)?.kind === "Metro") metroClock += trains.next(metroClock);
+    if (!reduced() && landmarks.find((l) => l.id === place)?.kind === "Metro") metroClock += trains.next(metroClock + (useExplorer.getState().tour !== null ? 2 : 0)); // the tour's camera takes longer to arrive, so its train waits
   }, [place, close, trains]);
   useEffect(() => {
     if (reduced()) return;
@@ -340,7 +349,7 @@ function Surroundings() {
       {city.userData.trains && <MetroTrains trains={city.userData.trains} />}
       {south && <primitive object={south} />}
       {labels && landmarks.filter((l) => !l.proposed && l.kind !== "Fuel" && (l.id === place || (l.id !== AIRPORT && !far && !near && groups.includes(groupOf(l)!)))).map((l) => <Place key={l.id} l={l} bare={near} />)}
-      {labels && (preset === "area" || place) && <Tag id="site" at={sitePoint} rank={1}><div className="place3d is-site"><b>Laxmi Central</b></div></Tag>}
+      {labels && (preset === "area" || preset === "schools" || place) && <Tag id="site" at={sitePoint} rank={1}><div className="place3d is-site"><b>Laxmi Central</b></div></Tag>}
       {labels && (groups.includes("transport") || groupOf(landmarks.find((l) => l.id === place)) === "transport") && <Roads />}
       {labels && <LabelLayout />}
     </>

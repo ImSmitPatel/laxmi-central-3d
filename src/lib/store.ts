@@ -3,13 +3,16 @@ import { create } from "zustand";
 import { levelById, levels, unitById, type Bhk } from "./building";
 import { track } from "./analytics";
 import type { Group } from "./groups";
+import { TOUR } from "./tour";
 
 export type View = "building" | "floor" | "unit";
-export type Preset = "hero" | "entrance" | "facade" | "podium" | "aerial" | "terrace" | "area";
+export type Preset = "hero" | "entrance" | "facade" | "podium" | "aerial" | "terrace" | "area" | "schools";
 interface Explorer {
   view: View; level: string | null; unit: string | null; hover: string | null; hoverUnit: string | null;
   night: boolean; exploded: boolean; bhk: Bhk | 0; furniture: boolean; flat: boolean; presenting: boolean; top: boolean; labels: boolean;
   preset: Preset; cameraTick: number;
+  /** Guided tour of the presenter view: the stop being shown, or null when there is no tour, and whether it moves on by itself. */
+  tour: number | null; playing: boolean; goTour: (i: number) => void; playTour: () => void; endTour: () => void;
   /** Nearby landmarks: the categories whose names are shown, and the one the camera is showing. */
   groups: Group[]; toggleGroup: (g: Group) => void; place: string | null; close: boolean; showPlace: (id: string, close?: boolean) => void;
   selectLevel: (id: string | null) => void;
@@ -26,7 +29,13 @@ interface Explorer {
 export const useExplorer = create<Explorer>((set, get) => ({
   view: "building", level: null, unit: null, hover: null, hoverUnit: null,
   night: false, exploded: false, bhk: 0, furniture: true, flat: false, presenting: false, top: false, labels: true,
-  preset: "hero", cameraTick: 0, groups: [], place: null, close: false,
+  preset: "hero", cameraTick: 0, groups: [], place: null, close: false, tour: null, playing: false,
+  goTour: (i) => {
+    const k = TOUR[i]?.look; if (!k) return;
+    set((s) => ({ tour: i, view: k.unit ? "unit" : k.floor ? "floor" : "building", level: k.unit ? unitById.get(k.unit)!.level : k.floor ?? null, unit: k.unit ?? null, hover: null, hoverUnit: null, preset: k.preset ?? "hero", place: k.place ?? null, close: !!k.close, night: !!k.night, exploded: !!k.exploded, groups: k.groups ?? [], bhk: 0, top: false, flat: false, furniture: true, labels: true, cameraTick: s.cameraTick + 1 }));
+  },
+  playTour: () => { const s = get(); if (!s.playing) s.goTour(s.tour ?? 0); set({ playing: !s.playing }); }, // carrying on returns to the stop's own view first
+  endTour: () => set((s) => ({ tour: null, playing: false, view: "building", level: null, unit: null, hoverUnit: null, preset: "hero", place: null, close: false, night: false, exploded: false, groups: [], cameraTick: s.cameraTick + 1 })),
   showPlace: (id, close = false) => { set((s) => ({ place: id, close, level: null, unit: null, bhk: 0, exploded: false, cameraTick: s.cameraTick + 1 })); track("place_viewed", { place: id }); },
   toggleGroup: (g) => {
     const s = get(), on = !s.groups.includes(g);
