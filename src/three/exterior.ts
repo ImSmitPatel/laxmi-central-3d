@@ -7,7 +7,7 @@ import { levels, type Bhk, units } from "@/lib/building";
 import { plans, type Rect, type ResidentialPlan, type Ring } from "@/lib/plans";
 import { box, boxOf, ccw, extrude, hash, offset, Parts, ribbon, sample, mergePlain, ringOf, type G } from "./kit";
 import { C, type Materials } from "./materials";
-import { amenityDeck, car, terraceFloor, tree, groundRamp } from "./interiors";
+import { amenityDeck, car, terraceFloor, tree, groundRamp, wallsUnderRamp } from "./interiors";
 
 export interface Exterior { floors: THREE.Group[]; picks: THREE.Mesh[]; site: THREE.Group; homes: { bhk: Bhk; mesh: THREE.Mesh; level: number }[] }
 
@@ -97,9 +97,9 @@ function groundLevel(M: Materials, h: number) {
   glass.push(ribbon(run, 0.3, 3.75));
   sample(run, 3).forEach((q) => p.add(box(0.42, 3.5, 0.4, 0, 2, 0).rotateY(q.a).translate(q.x, 0, -q.y), "#8f8a82"));
   sample(run, 1).forEach((q) => p.add(box(0.06, 3.45, 0.1, 0, 2, 0).rotateY(q.a).translate(q.x, 0, -q.y), C.frame));
-  P.walls.forEach((w) => p.add(extrude(w, 0, h - 0.3), C.stone));
-  P.columns.forEach((c) => p.add(extrude([c], 0, h - 0.3), "#8f8a80"));
-  groundRamp(p, h);
+  const under = groundRamp(p, h), [rx0, ry0, rx1, ry1] = plans.parking.ramp;
+  wallsUnderRamp(under, h - 0.3).forEach((w) => p.add(extrude(w.poly, 0, w.h), C.stone));
+  P.columns.forEach((c) => { const [x, y] = [0, 1].map((k) => c.reduce((t, q) => t + q[k], 0) / c.length), low = x > rx0 - 1 && x < rx1 && y > ry0 && y < ry1; p.add(extrude([c], 0, low ? Math.max(0.1, under(x) - 0.02) : h - 0.3), "#8f8a80"); });
   // Lobby portal on the Central Park side
   glass.push(boxOf([-2.9, 16.85, 5.3, 16.95], 0.45, 4.2));
   for (const x of [-3.4, 5.2]) p.add(boxOf([x, 17.1, x + 0.9, 18.3], 0, 4.4), "#cfcbc3");

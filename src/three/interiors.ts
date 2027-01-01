@@ -112,17 +112,18 @@ export function car(p: Parts, x: number, y: number, a: number, k: number, L = 4.
 function profile(pts: [number, number][], y0: number, y1: number): G {
   return new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, h]) => new THREE.Vector2(x, h))), { depth: y1 - y0, bevelEnabled: false, curveSegments: 1 }).translate(0, 0, -y1);
 }
-export function parkingFloor(floor: number): Model[] {
+/** `joined` leaves out the floor's own copy of the ramp and its closed foot, for when the real ramp from below is on show too. */
+export function parkingFloor(floor: number, joined = false): Model[] {
   const p = plans.parking, s = new Parts(), glass: G[] = [], f = new Parts(), lines = new Parts();
   // One straight 1:8 ramp climbs from the floor below and arrives at the east end; the next floor's ramp, directly above, is left out.
   const [x0, y0, x1, y1] = p.ramp, drop = (x1 - x0) / 8, foot = x0 - 3, mid = (y0 + y1) / 2, at = (x: number) => ((x - x1) / (x1 - x0)) * drop;
   s.add(extrude([p.outline, [[x0, y0], [x0, y1], [x1, y1], [x1, y0]]], -0.25, 0), "#a9a59c");
   core(s, glass, p, 1.6);
-  s.add(profile([[foot, -drop - 0.2], [x0, -drop - 0.2], [x1, -0.2], [x1, 0], [x0, -drop], [foot, -drop]], y0, y1), "#8d8a84");
-  for (const y of [y0 - 0.15, y1]) s.add(profile([[foot, -drop - 0.2], [x0, -drop - 0.2], [x1, -0.25], [foot, -0.25]], y, y + 0.15), "#b9b4aa");
-  s.add(boxOf([foot - 0.15, y0 - 0.15, foot, y1 + 0.15], -drop - 0.2, -0.25), "#7d7a74");
+  if (!joined) s.add(profile([[foot, -drop - 0.2], [x0, -drop - 0.2], [x1, -0.2], [x1, 0], [x0, -drop], [foot, -drop]], y0, y1), "#8d8a84");
+  for (const y of joined ? [y0 - 0.12, y1 - 0.03] : [y0 - 0.15, y1]) s.add(profile([[foot, -drop - 0.2], [x0, -drop - 0.2], [x1, -0.25], [foot, -0.25]], y, y + 0.15), "#b9b4aa");
+  if (!joined) s.add(boxOf([foot - 0.15, y0 - 0.15, foot, y1 + 0.15], -drop - 0.2, -0.25), "#7d7a74");
   s.add(boxOf([x0 - 0.15, y0 - 0.15, x1, y0], 0, 0.9), C.stone).add(boxOf([x0 - 0.15, y0, x0, y1], 0, 0.9), C.stone);
-  for (let x = x0 + 0.8; x < x1 - 1.5; x += 3) lines.add(profile([[x, at(x) + 0.01], [x + 1.5, at(x + 1.5) + 0.01], [x + 1.5, at(x + 1.5) + 0.03], [x, at(x) + 0.03]], mid - 0.06, mid + 0.06), "#f3efe2");
+  if (!joined) for (let x = x0 + 0.8; x < x1 - 1.5; x += 3) lines.add(profile([[x, at(x) + 0.01], [x + 1.5, at(x + 1.5) + 0.01], [x + 1.5, at(x + 1.5) + 0.03], [x, at(x) + 0.03]], mid - 0.06, mid + 0.06), "#f3efe2");
   sample(p.outline, 0.34, true).forEach((q) => f.add(box(0.07, 1, 0.16, 0, 0.5, 0).rotateY(q.a).translate(q.x, 0, -q.y), C.copper));
   const cars = parked(floor, "car"), bikes = parked(floor, "bike");
   p.bays.car.forEach(([x, y, a, L, w], i) => {
@@ -136,6 +137,22 @@ export function parkingFloor(floor: number): Model[] {
     if (v) f.add(box(1.3, 0.4, 0.22, 0, 0.62, 0, 0.1).rotateY(a).translate(x, 0, -y), ["#2f5a48", "#8c2f2b", "#30363c"][v.colour % 3]).add(box(1.5, 0.45, 0.09, 0, 0.27, 0, 0.04).rotateY(a).translate(x, 0, -y), "#1b1d1f");
   });
   return [m(s.build(), "opaque"), m(mergePlain(glass), "clear", { cast: false, order: 2 }), m(lines.build(), "opaque", { cast: false }), m(f.build(), "soft", { tag: "furniture" })];
+}
+/** Cuts a ring to one side of a line across the plan: axis 0 is x, 1 is y; `keep` is 1 for the greater side, -1 for the lesser. */
+const cut = (r: Ring, axis: 0 | 1, at: number, keep: 1 | -1): Ring => r.flatMap((a, i) => {
+  const b = r[(i + 1) % r.length], da = (a[axis] - at) * keep, db = (b[axis] - at) * keep, k = da / (da - db), out: Ring = da >= 0 ? [a] : [];
+  if (da >= 0 !== db >= 0) out.push([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]); return out;
+});
+/** Ground floor walls for the outside model. The rooms under the ramp stop below it, so the way up is clear. `under` gives the height of its underside. */
+export function wallsUnderRamp(under: (x: number) => number, full: number): { poly: Poly; h: number }[] {
+  const [x0, y0, x1, y1] = plans.parking.ramp, out: { poly: Poly; h: number }[] = [];
+  for (const poly of plans.ground.walls) {
+    const ys = poly[0].map((q) => q[1]), xs = poly[0].map((q) => q[0]);
+    if (poly.length > 1 || Math.max(...ys) <= y0 + 0.02 || Math.min(...ys) >= y1 - 0.02 || Math.min(...xs) > x1) { out.push({ poly, h: full }); continue; }
+    const beyond = cut(poly[0], 1, y1, 1), below = cut(cut(poly[0], 1, y1, -1), 1, y0, 1); if (beyond.length > 2) out.push({ poly: [beyond], h: full });
+    for (let x = x0 - 2; x < x1; x += 1.5) { const q = cut(cut(below, 0, x, 1), 0, x + 1.5, -1), h = under(x) - 0.02; if (q.length > 2 && h > 0.1) out.push({ poly: [q], h }); }
+  }
+  return out;
 }
 /** The curved 1:8 ramp from the ground up to the 1st floor, arriving at the east end of the opening in the parking slab. */
 export function groundRamp(s: Parts, rise: number, raised?: Parts) { // `raised` collects the part above the rooms and turns on the side walls

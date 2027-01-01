@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { airliner } from "./airliner";
 import type { Ring } from "@/lib/plans";
 import { box, extrude, hash, Parts } from "./kit";
 import { bar } from "./station";
@@ -39,23 +40,6 @@ export function paintAirport(a: AirportData, fill: Fill, strip: Strip) {
   paintTerminal((r, c) => fill(ownAxes(a, r), c), (r, w, c) => strip(ownAxes(a, r), w, c));
 }
 
-/** Airliner about 38 m long, nose towards +v. Plain white with a coloured tail, not any airline's livery. */
-function airliner(tail: string) {
-  const p = new Parts(), body = "#f4f3ef", grey = "#c3c7c9";
-  p.add(new THREE.CapsuleGeometry(2, 30, 4, 12).rotateX(Math.PI / 2).translate(0, 3.9, 0), body);
-  p.add(new THREE.ConeGeometry(1.9, 8, 12).rotateX(Math.PI / 2).translate(0, 4.4, 20), body);
-  const blade = (pts: Ring, h: number, t: number, c: string) => p.add(extrude([pts], h, h + t), c);
-  for (const k of [-1, 1]) {
-    const w: Ring = [[k * 1.5, 5], [k * 17, -6], [k * 17, -8], [k * 1.5, -2.5]], e: Ring = [[k * 0.8, -15.5], [k * 6.3, -19], [k * 6.3, -20.5], [k * 0.8, -19]];
-    blade(k > 0 ? [...w].reverse() : w, 3.1, 0.5, grey); blade(k > 0 ? [...e].reverse() : e, 5, 0.35, grey);
-    p.add(new THREE.CylinderGeometry(1.15, 1, 4.2, 12).rotateX(Math.PI / 2).translate(k * 5.9, 2.1, -1.6), "#8d979d");
-    p.add(box(0.5, 1.8, 1.2, k * 3, 0.9, 2), "#3a3c3e");
-  }
-  p.add(box(0.4, 1.8, 0.9, 0, 0.9, -13), "#3a3c3e");
-  p.add(new THREE.ExtrudeGeometry(new THREE.Shape([[14.5, 5.3], [19.6, 5.3], [21, 12], [18.6, 12]].map(([z, y]) => new THREE.Vector2(z, y))), { depth: 0.4, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(0.2, 0, 0), tail);
-  return p;
-}
-
 /** Control tower north of the runway: a slim shaft that flares out to a dark glass cab. */
 function tower(p: Parts, glass: Parts, x: number, y: number) {
   const ring = (r0: number, r1: number, h0: number, h1: number) => new THREE.CylinderGeometry(r1, r0, h1 - h0, 12).translate(x, (h0 + h1) / 2, -y);
@@ -73,7 +57,7 @@ export function* airport(a: AirportData, M: { roof: THREE.Material; shop: THREE.
   // aircraft elsewhere: two on the cargo apron, one on the runway about to leave
   const { L, at } = alongRunway(a.runway), face = t.turn;
   const park = (x: number, y: number, turn: number, c: string, size = 1) => p.place(airliner(c), spot(x, y, turn, size));
-  const [rx, ry] = at(210, 0); park(rx, ry, face - Math.PI / 2, TAILS[0], 1.15);
+  const [rx, ry] = at(210, 0), ready = new THREE.Mesh(new Parts().place(airliner(TAILS[0]), spot(rx, ry, face - Math.PI / 2, 1.15)).build(), M.roof); ready.name = "ready"; ready.raycast = () => {}; g.add(ready); // kept apart, because it makes way for the landing in the drone film
   const shed = (q: number[], h: number, wall: string, top: string) => { const r = pairs(q); p.add(extrude([r], 0, h), wall); const c = r.reduce((s, [x, y]) => [s[0] + x / r.length, s[1] + y / r.length], [0, 0]); p.add(extrude([r.map(([x, y]): [number, number] => [x + (x - c[0]) * 0.015, y + (y - c[1]) * 0.015])], h, h + 0.8), top); return c; };
   a.cargo.forEach((q, i) => { const [x, y] = shed(q, i ? 12 : 18, "#c9c6bd", "#dedcd4"), r = pairs(q); if (i) return; for (let k = 1; k < 8; k++) { const f = k / 8, m = (b: number[], e: number[]) => [b[0] + (e[0] - b[0]) * f, 19.1, b[1] + (e[1] - b[1]) * f]; bar(p, m(r[0], r[1]), m(r[3], r[2]), 1.6, "#c2c0b8", 0.8); } for (const o of [-60, 45]) park(x + o * Math.cos(face) + 145 * Math.sin(face), y + o * Math.sin(face) - 145 * Math.cos(face), face, TAILS[(o > 0 ? 1 : 2)], 1.2); });
   a.buildings.forEach((q, i) => shed(q, 8 + Math.round(hash(i, 4) * 6), "#d6d0c2", "#c4beb2"));

@@ -12,6 +12,7 @@ import { track } from "@/lib/analytics";
 import { useDownload, useEnquiry, useExplorer, type Preset } from "@/lib/store";
 import { Icon } from "../Icon";
 import { PlanSVG } from "../PlanSVG";
+import { tourIds, tourLength, TOURS } from "@/lib/tour";
 import { Tour } from "./Tour";
 
 const Scene = dynamic(() => import("./Scene"), { ssr: false });
@@ -79,8 +80,8 @@ export function ExplorerApp() {
   const chosen = groups.filter((g) => s.groups.includes(g.id)); // the list follows the categories chosen on the map
   const pickLevel = (id: string) => { if (s.view === "building" && !fail) s.selectLevel(id === s.level ? null : id); else s.openFloor(id); };
 
-  const touring = s.tour !== null && s.playing; // while the tour plays, only the model and the caption are on screen
-  const takeOver = (e: React.SyntheticEvent) => { if (touring && !(e.target as HTMLElement).closest("[data-tour], dialog")) s.set({ playing: false }); };
+  const film = s.tour !== null && !!TOURS[s.tourId].stops[s.tour].look.shot, touring = s.tour !== null && (s.playing || film); // while a tour plays, only the model and the caption are on screen; the film stays that way when paused
+  const takeOver = (e: React.SyntheticEvent) => { if (s.playing && touring && !(e.target as HTMLElement).closest("[data-tour], dialog")) s.set({ playing: false }); };
 
   return (
     <div ref={root} className={`explorer ${s.presenting ? "presenting" : ""} ${touring ? "touring" : ""}`} data-ready={ready || undefined} onPointerDownCapture={takeOver} onWheelCapture={takeOver}>
@@ -152,7 +153,7 @@ export function ExplorerApp() {
 
       {/* View tools */}
       {s.tour !== null ? <Tour /> : s.presenting && s.view === "building" && !l && !fail && ready ? (
-        <button type="button" className="btn btn-gold absolute bottom-6 left-1/2 z-20 -translate-x-1/2 text-lg" onClick={s.playTour}><Icon name="play" />Start guided tour</button>
+        <div role="group" aria-label="Tours" className="absolute bottom-6 left-1/2 z-20 flex -translate-x-1/2 gap-3">{tourIds.map((id) => <button key={id} type="button" className="btn btn-gold text-lg whitespace-nowrap" onClick={() => s.startTour(id)}><Icon name="play" />{TOURS[id].name}<span className="text-sm font-medium">{tourLength(id)}</span></button>)}</div>
       ) : !s.presenting || s.view !== "building" ? (
         <div className="glass absolute inset-x-3 bottom-3 z-20 flex overflow-x-auto md:inset-x-auto md:left-1/2 md:max-w-[calc(100%-8rem)] md:-translate-x-1/2" role="toolbar" aria-label="View controls">
           {s.view === "building" ? (

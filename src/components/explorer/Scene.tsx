@@ -8,7 +8,7 @@ import { categoryLabel, levelById, levels, levelSummary, unitById, unitsOn, type
 import { plans, rampLabel, residentialPlan, roomList } from "@/lib/plans";
 import { useExplorer, type Preset } from "@/lib/store";
 import { buildExterior } from "@/three/exterior";
-import { apartment, cached, floorModels, type Model } from "@/three/interiors";
+import { parkingFloor, apartment, cached, floorModels, type Model } from "@/three/interiors";
 import { extrude, ribbon } from "@/three/kit";
 import { materials, setNight } from "@/three/materials";
 import { placeLabels, type Rect, type Shift } from "@/lib/labels";
@@ -18,6 +18,10 @@ import { Html } from "./Html";
 import { buildAirport, buildSurroundings, loadAirport, loadSurroundings, type Trains } from "@/three/surroundings";
 import { inStages } from "@/three/stages";
 import { roadNames, type RoadNames } from "@/three/roadNames";
+import { peopleOf } from "@/three/people";
+import { homeCar, type Actor } from "@/three/actors";
+import { poseAt, SHOTS, type Shot } from "@/three/shots";
+import { clock, TOURS } from "@/lib/tour";
 
 type V = [number, number, number];
 const VIEWS: Record<Preset, { pos: V; at: V }> = {
@@ -45,6 +49,12 @@ function placeShot(id: string, close: boolean): { pos: V; at: V } {
   const D = Math.hypot(x, y), b = D > 900 ? 420 : 330, a = Math.atan2(y, x) + (D > 900 ? 0.12 : 0.5), f = D > 900 ? 0.22 : 0.5;
   return { at: [x * f, D > 900 ? 60 : 20, -y * f], pos: [-Math.cos(a) * b, D > 900 ? 230 : 190, Math.sin(a) * b] };
 }
+/** The drone flight now showing, if the tour on screen is made of flights. */
+const shotOf = (s: { tour: number | null; tourId: keyof typeof TOURS }) => (s.tour === null ? null : TOURS[s.tourId].stops[s.tour].look.shot ?? null);
+/** The metro ride joins a train on its way into Central Park station; its clock runs faster so the ride stays short. */
+const RIDE = 2.2;
+let ride: { start: number; train: number } | null = null;
+const FOV = 32;
 const reduced = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const explodeGap = 2.6;
@@ -69,8 +79,8 @@ function unitShot(id: string, aspect: number, top: boolean): { pos: V; at: V } {
 function Rig({ stage, setStage, onSlow }: { stage: Stage; setStage: (s: Stage) => void; onSlow: () => void }) {
   const { camera, size, invalidate } = useThree();
   const controls = useRef<Orbit>(null);
-  const { view, level, unit, preset, place, close, cameraTick, top, exploded, presenting, tour, playing } = useExplorer(), touring = tour !== null;
-  const wide = !exploded && !level && (!!place || preset === "area" || preset === "schools");
+  const { view, level, unit, preset, place, close, cameraTick, top, exploded, presenting, tour, tourId, playing } = useExplorer(), touring = tour !== null, flight = shotOf({ tour, tourId });
+  const wide = !exploded && !level && (!!place || !!flight || preset === "area" || preset === "schools");
   const tween = useRef<{ t: number; dur: number; p0: THREE.Vector3; a0: THREE.Vector3; p1: THREE.Vector3; a1: THREE.Vector3; arc: number; done?: () => void } | null>(null);
   const first = useRef(true);
   const idle = useRef(0);
@@ -90,6 +100,7 @@ function Rig({ stage, setStage, onSlow }: { stage: Stage; setStage: (s: Stage) =
     const lift = (s: { pos: V; at: V }, e: number): { pos: V; at: V } => ({ pos: [s.pos[0], s.pos[1] + e, s.pos[2]], at: [s.at[0], s.at[1] + e, s.at[2]] });
     const drop = (e: number) => { camera.position.y -= e; c.target.y -= e; };
     const want: Stage = { kind: view, level, unit };
+    if (flight) { if (stage.kind !== "building") setStage(want); tween.current = null; first.current = false; invalidate(); return; } // flown in useFrame below
 
     if (view === "building") {
       const l = level ? levelById.get(level)! : null;
@@ -116,15 +127,30 @@ function Rig({ stage, setStage, onSlow }: { stage: Stage; setStage: (s: Stage) =
 
   // centre the model in the space left beside the floor list and information panel
   useEffect(() => {
-    const c = camera as THREE.PerspectiveCamera, caption = touring && playing && size.width >= 768, o = offset.current;
+    const c = camera as THREE.PerspectiveCamera, caption = touring && !flight && playing && size.width >= 768, o = offset.current;
     o.to = [caption ? size.width * -0.15 : size.width >= 1024 && !presenting ? 118 : 0, caption ? size.height * 0.03 : size.width < 768 ? size.height * 0.045 : 0];
     if (!touring || reduced() || o.size !== size) o.now = [...o.to]; // glides only when the tour is paused or carried on
     o.size = size; c.setViewOffset(size.width, size.height, ...o.now, size.width, size.height); invalidate();
-  }, [camera, size, presenting, touring, playing, invalidate]);
+  }, [camera, size, presenting, touring, flight, playing, invalidate]);
+
+  useEffect(() => { // each flight has its own lens; the usual one comes back afterwards
+    const cam = camera as THREE.PerspectiveCamera, s: Shot | null = flight && SHOTS[flight]; cam.fov = s?.fov ?? FOV; if (s) cam.near = s.near ?? 1; cam.updateProjectionMatrix(); if (!s && controls.current) controls.current.enabled = true; invalidate();
+  }, [camera, flight, invalidate]);
 
   useFrame((_, dt) => {
     const c = controls.current, t = tween.current;
     if (!c) return;
+    if (flight) {
+      c.enabled = !playing; c.autoRotate = false; if (!playing) return; // paused: free to look around from here
+      const p = pace.current; if (dt < 0.25) { p.n++; p.sum += dt; } if (p.n >= 45) { if (p.sum / p.n > 1 / 26) onSlow(); p.n = p.sum = 0; }
+      const trains = cityCache?.userData.trains as Trains | undefined, seconds = TOURS[tourId].stops[tour!].seconds, t = reduced() ? seconds / 2 : clock.spent;
+      if (flight !== "metro") poseAt(flight, t, seconds, camera.position, c.target);
+      else if (trains && ride) { // just ahead of the driver's window
+        const on = ride.start + t * RIDE, [x, y] = trains.ahead(on, ride.train, 34.2), [u, v] = trains.ahead(on, ride.train, 52); camera.position.set(x, 13.9, -y); c.target.set(u, 13.5, -v);
+      }
+      camera.lookAt(c.target); if (!reduced()) invalidate();
+      return;
+    }
     const cam = camera as THREE.PerspectiveCamera, near = THREE.MathUtils.clamp(camera.position.distanceTo(c.target) * 0.02, 0.5, 12);
     if (Math.abs(near - cam.near) > cam.near * 0.15) { cam.near = near; cam.updateProjectionMatrix(); } // keeps depth precise from a room to the hills
     const o = offset.current, ox = o.to[0] - o.now[0], oy = o.to[1] - o.now[1];
@@ -155,20 +181,20 @@ function Rig({ stage, setStage, onSlow }: { stage: Stage; setStage: (s: Stage) =
   return (
     <OrbitControls
       ref={controls} makeDefault enableDamping dampingFactor={0.08}
-      minDistance={b ? 34 : stage.kind === "floor" ? 14 : 6} maxDistance={b ? (wide ? 4200 : 900) : stage.kind === "floor" ? 230 : 110}
-      maxPolarAngle={b ? (wide ? 1.45 : 1.535) : 1.32} onStart={() => { idle.current = 0; tween.current = null; if (controls.current) controls.current.enabled = true; }}
+      minDistance={flight ? 0.5 : b ? 34 : stage.kind === "floor" ? 14 : 6} maxDistance={b ? (wide ? 4200 : 900) : stage.kind === "floor" ? 230 : 110}
+      maxPolarAngle={flight ? Math.PI : b ? (wide ? 1.45 : 1.535) : 1.32} onStart={() => { idle.current = 0; tween.current = null; if (controls.current) controls.current.enabled = true; }}
     />
   );
 }
 
 function Lights() {
-  const { night } = useExplorer();
+  const { night, tour, tourId } = useExplorer(), dusk = shotOf({ tour, tourId }) === "sunset"; // the sun is only just down
   const { scene, gl, invalidate } = useThree();
   const M = materials(), sun = useRef<THREE.DirectionalLight>(null), hemi = useRef<THREE.HemisphereLight>(null), k = useRef(night ? 1 : 0);
   useEffect(() => { scene.background = scene.environment = night ? M.skyNight : M.skyDay; scene.fog = new THREE.Fog(night ? "#4d4645" : "#e6e8e2", 1100, 6200); invalidate(); }, [night, scene, M, invalidate]);
   useFrame((_, dt) => {
-    const to = night ? 1 : 0;
-    if (k.current !== to) { k.current = reduced() ? to : THREE.MathUtils.clamp(k.current + Math.sign(to - k.current) * Math.min(dt, 0.05) * 1.4, 0, 1); invalidate(); }
+    const to = night ? (dusk ? 0.42 : 1) : 0;
+    if (k.current !== to) { const step = Math.min(dt, 0.05) * 1.4; k.current = reduced() || Math.abs(to - k.current) <= step ? to : k.current + Math.sign(to - k.current) * step; invalidate(); }
     const v = k.current;
     setNight(M, v);
     if (sun.current) { sun.current.intensity = 3.1 * (1 - v) + 0.32 * v; sun.current.color.set("#fff0d8").lerp(new THREE.Color("#8fa9d6"), v); }
@@ -301,7 +327,10 @@ function MetroTrains({ trains }: { trains: Trains }) {
     let id = 0, last = performance.now(), drawn = trains.at(metroClock), stamp = 0, shown = true;
     const seen = new IntersectionObserver(([e]) => { shown = e.isIntersecting; }); seen.observe(gl.domElement);
     const step = (now: number) => {
-      id = requestAnimationFrame(step); metroClock += Math.min(now - last, 100) / 1000; last = now;
+      id = requestAnimationFrame(step); last = Math.max(last, now - 100);
+      const s = useExplorer.getState(), riding = shotOf(s) === "metro";
+      if (!riding) ride = null; else ride ??= trains.board(metroClock, TOURS[s.tourId].stops[s.tour!].seconds * RIDE);
+      metroClock = riding && ride ? ride.start + clock.spent * RIDE : metroClock + (now - last) / 1000; last = now;
       if (!shown || now - stamp < gap) return;
       const at = trains.at(metroClock), scale = size.height / (2 * Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360));
       view.setFromProjectionMatrix(m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -311,6 +340,13 @@ function MetroTrains({ trains }: { trains: Trains }) {
     id = requestAnimationFrame(step);
     return () => { cancelAnimationFrame(id); seen.disconnect(); };
   }, [trains, gl, camera, size, invalidate]);
+  return null;
+}
+/** Puts an actor of the drone film in its place while its own shot is on screen, and hides it the rest of the time. */
+function Play({ actor, shot, away }: { actor: Actor; shot: keyof typeof SHOTS; away?: THREE.Object3D }) {
+  const { tour, tourId } = useExplorer(), on = shotOf({ tour, tourId }) === shot, { gl, invalidate } = useThree();
+  useEffect(() => { actor.group.visible = on; if (away) away.visible = !on; gl.shadowMap.needsUpdate = true; invalidate(); return () => { actor.group.visible = false; if (away) away.visible = true; }; }, [on, actor, away, gl, invalidate]);
+  useFrame(() => { if (!on || tour === null) return; const { seconds } = TOURS[tourId].stops[tour]; actor.place(reduced() ? seconds / 2 : Math.max(0, clock.spent), seconds); });
   return null;
 }
 /** The real neighbourhood. It loads after the tower is on screen, and the tower still works if it cannot load. */
@@ -327,7 +363,7 @@ function Surroundings() {
     return () => { live = false; };
   }, [gl, camera, scene]);
   // The airport is fetched and built only once it is picked, or comes into view from high up
-  const go = !!city && (wanted || place === AIRPORT);
+  const film = useExplorer((s) => s.tour !== null && s.tourId === "film"), go = !!city && (wanted || film || place === AIRPORT);
   useEffect(() => {
     if (!go || airportCache) return;
     let live = true;
@@ -347,7 +383,8 @@ function Surroundings() {
     <>
       <primitive object={city} />
       {city.userData.trains && <MetroTrains trains={city.userData.trains} />}
-      {south && <primitive object={south} />}
+      {city.userData.local && <Play actor={city.userData.local} shot="railway" />}
+      {south && <><primitive object={south} /><Play actor={south.userData.plane} shot="landing" away={south.getObjectByName("ready")} /></>}
       {labels && landmarks.filter((l) => !l.proposed && l.kind !== "Fuel" && (l.id === place || (l.id !== AIRPORT && !far && !near && groups.includes(groupOf(l)!)))).map((l) => <Place key={l.id} l={l} bare={near} />)}
       {labels && (preset === "area" || preset === "schools" || place) && <Tag id="site" at={sitePoint} rank={1}><div className="place3d is-site"><b>Laxmi Central</b></div></Tag>}
       {labels && (groups.includes("transport") || groupOf(landmarks.find((l) => l.id === place)) === "transport") && <Roads />}
@@ -355,8 +392,9 @@ function Surroundings() {
     </>
   );
 }
+let carCache: Actor | null = null;
 function Building({ visible }: { visible: boolean }) {
-  const { level, hover, exploded, bhk, selectLevel, openFloor, set, presenting } = useExplorer();
+  const { level, hover, exploded, bhk, selectLevel, openFloor, set, presenting, tour, tourId, playing } = useExplorer(), shot = shotOf({ tour, tourId }), hands = tour === null || (!playing && !shot); // floors answer to the pointer only when nobody is being shown round
   const { invalidate, gl } = useThree();
   const M = materials(), { ext, pickRoot, homes } = (exteriorCache ??= makeExterior()), k = useRef(exploded ? 1 : 0);
   const place = useMemo(() => () => {
@@ -380,6 +418,12 @@ function Building({ visible }: { visible: boolean }) {
     k.current = reduced() ? to : THREE.MathUtils.clamp(k.current + Math.sign(to - k.current) * Math.min(dt, 0.05) * 0.9, 0, 1);
     place(); gl.shadowMap.needsUpdate = true; invalidate();
   });
+  const inside = shot === "arrive", parking = useMemo(() => (inside ? cached("arrive", () => parkingFloor(1, true)) : null), [inside]);
+  const guest = useMemo(() => (inside ? (carCache ??= homeCar(M)) : null), [inside, M]);
+  const crowd = useMemo(() => peopleOf(shot, M), [shot, M]);
+  useEffect(() => { // the closed slab over the ramp gives way to the real parking floor while the camera drives up into it
+    ext.floors[1].children.forEach((o) => { if (o.userData.mat === M.opaque) o.visible = !inside; }); gl.shadowMap.needsUpdate = true; invalidate();
+  }, [inside, ext, M, gl, invalidate]);
   const active = levelById.get(hover ?? level ?? ""), pick = active ? ext.picks[active.index] : null;
   const y = active ? active.elevation + (exploded ? active.index * explodeGap : 0) : 0;
   const move = (e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); if (e.pointerType !== "touch" && e.buttons === 0) { const id = e.object.userData.level as string; if (id !== useExplorer.getState().hover) set({ hover: id }); document.body.style.cursor = "pointer"; } };
@@ -391,7 +435,10 @@ function Building({ visible }: { visible: boolean }) {
       {visible && <Surroundings />}
       {ext.floors.map((f, i) => <primitive key={i} object={f} />)}
       <primitive object={homes} />
-      {visible && <primitive object={pickRoot} onPointerMove={move} onPointerOut={leave}
+      {crowd && shot && <><primitive key={shot} object={crowd.group} /><Play actor={crowd} shot={shot} /></>}
+      {parking && guest && <><primitive object={guest.group} /><Play actor={guest} shot="arrive" /></>}
+      {parking && <group position-y={levels[1].elevation}><Models list={parking} furniture /></group>}
+      {visible && hands && <primitive object={pickRoot} onPointerMove={move} onPointerOut={leave}
         onClick={(e: ThreeEvent<MouseEvent>) => { if (e.delta > 5) return; e.stopPropagation(); const id = e.object.userData.level as string; if (id === level) openFloor(id); else selectLevel(id); }} />}
       {pick && active && visible && (
         <>

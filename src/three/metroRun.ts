@@ -21,6 +21,8 @@ function joined(rail: P[][]): P[][] {
   return out;
 }
 const lengths = (pts: P[]) => { const far = [0]; for (let i = 1; i < pts.length; i++) far.push(far[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return far; };
+/** A single line of track, for trains outside the timetable. */
+export const trackOf = (pts: P[]): Track => ({ pts, far: lengths(pts), stops: [] });
 /** How far along the track the middle of a station is: halfway between going in and coming out. Null if the track does not run through it. */
 function middle(pts: P[], far: number[], ring: P[]) {
   const hits: number[] = [];
@@ -69,6 +71,11 @@ function placeAt({ up, down, loop }: Run, t: number): { track: Track; at: number
 }
 /** All trains, evenly spaced round the loop, this many seconds after the map opened. */
 export const trainsAt = (run: Run, t: number) => Array.from({ length: TRAINS }, (_, i) => placeAt(run, run.begin + t + (i * run.loop) / TRAINS));
+/** A ride into the home station: when to start, and on which train, so that it comes to a stop there after `lead` seconds. */
+export function boarding(run: Run, t: number, lead: number) {
+  if (run.home !== null) for (let s = 0; s <= run.loop / TRAINS + 1; s += 0.1) { const train = trainsAt(run, t + lead + s).findIndex((w) => w.track === run.down && Math.abs(w.at - run.home!) < 0.05); if (train >= 0) return { start: t + s, train }; }
+  return null;
+}
 /** Seconds until a southbound train stands at the home station, or 0 if one is there or just pulling out. */
 export function nextCall(run: Run, t: number) {
   if (run.home !== null) for (let s = 0; s <= run.loop / TRAINS + 1; s += 0.25) if (trainsAt(run, t + s).some((w) => w.track === run.down && w.at > run.home! - 1 && w.at < run.home! + 40)) return s;

@@ -1,11 +1,13 @@
-import { TOUR } from "../src/lib/tour.ts";
+import { FILM, TOUR } from "../src/lib/tour.ts";
+import { Vector3 } from "three";
+import { BAY, carAt, planeAt, poseAt, RUNWAY, SHOTS, TOUCH, type ShotId } from "../src/three/shots.ts";
 import { placeLabels } from "../src/lib/labels.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { levelById, levels, searchUnits, shops, unitById, units, unitsOn } from "../src/lib/building.ts";
 import { groupOf, groups } from "../src/lib/groups.ts";
-import { metroRun, pointAt, TRAIN, TRAINS, trainsAt } from "../src/three/metroRun.ts";
+import { boarding, metroRun, pointAt, TRAIN, TRAINS, trainsAt } from "../src/three/metroRun.ts";
 import { checkCaptcha, newCaptcha } from "../src/lib/captcha.ts";
 import { downloadSchema, enquirySchema } from "../src/lib/enquiry.ts";
 
@@ -266,4 +268,38 @@ test("the guided tour shows real places, floors and homes, and its facts match t
   assert.equal(Math.round(places.find((l) => l.id === stop("metro").look.place)!.dist / 10) * 10, 380);
   assert.deepEqual(["two", "three", "four"].map((k) => unitById.get(stop(k).look.unit!)!.bhk), [2, 3, 4]);
   assert.doesNotMatch(TOUR.map((s) => s.title + s.text + s.note).join(" "), /sq|carpet|monsoon/i); // flat areas are never shown
+});
+
+test("every flight of the drone film stays above the ground and out of the buildings", () => {
+  const read = (n: string) => JSON.parse(readFileSync(new URL(`../public/data/${n}.json`, import.meta.url), "utf8")), d = read("surroundings"), s = read("station");
+  type Grid = { x0: number; y0: number; step: number; rows: number[][] };
+  const covers = (g: Grid, x: number, y: number) => x >= g.x0 && y >= g.y0 && x < g.x0 + g.step * (g.rows[0].length - 1) && y < g.y0 + g.step * (g.rows.length - 1);
+  const ground = (x: number, y: number) => { const g: Grid = d.patches.find((p: Grid) => covers(p, x, y)) ?? d.hills, i = Math.floor((x - g.x0) / g.step), j = Math.floor((y - g.y0) / g.step); return Math.max(0, ...[[0, 0], [1, 0], [0, 1], [1, 1]].map(([a, b]) => g.rows[j + b]?.[i + a] ?? 0)); }; // as drawn: fine ground replaces the coarse hills
+  const blocks: number[][] = [...d.buildings, ...s.buildings], inside = (q: number[], x: number, y: number) => { let c = false; for (let i = 2, j = q.length - 2; i < q.length; j = i, i += 2) if (q[i + 1] > y !== q[j + 1] > y && x < ((q[j] - q[i]) * (y - q[i + 1])) / (q[j + 1] - q[i + 1]) + q[i]) c = !c; return c; };
+  const pos = new Vector3(), at = new Vector3();
+  for (const { look, seconds } of FILM) {
+    const id = look.shot as ShotId; assert.ok(id in SHOTS); if (id === "metro") continue;
+    for (let k = 0; k <= 1.0001; k += 0.02) {
+      poseAt(id, k * seconds, seconds, pos, at); const x = pos.x, y = -pos.z, h = pos.y;
+      assert.ok(h > ground(x, y) + 1.5, `${id} ${k.toFixed(2)} is ${(h - ground(x, y)).toFixed(1)} m above the ground`);
+      for (const q of blocks) if (inside(q, x, y)) assert.ok(h > q[0] + ground(x, y) + 2, `${id} ${k.toFixed(2)} flies through a building ${q[0]} m tall`);
+      assert.ok(pos.distanceTo(at) > 0.5, id);
+    }
+  }
+});
+
+test("the metro ride ends with its train standing in Central Park station", () => {
+  const d = JSON.parse(readFileSync(new URL("../public/data/surroundings.json", import.meta.url), "utf8")), ring = (q: number[]) => Array.from({ length: q.length / 2 }, (_, i): [number, number] => [q[i * 2], q[i * 2 + 1]]);
+  const run = metroRun(d.rail.map(ring), d.stations.map(ring), ring(d.stations[2]))!;
+  for (const now of [0, 77, 500]) { const b = boarding(run, now, 28)!, w = trainsAt(run, b.start + 28)[b.train]; assert.ok(b.start >= now); assert.ok(w.track === run.down && Math.abs(w.at - run.home!) < 0.1); }
+});
+
+test("the plane lands on the runway, and the car ends in a bay that is free", () => {
+  const a = JSON.parse(readFileSync(new URL("../public/data/airport.json", import.meta.url), "utf8")), p = new Vector3(), q = new Vector3();
+  assert.deepEqual(RUNWAY, a.runway);
+  planeAt(0, p); assert.ok(p.y > 10 && p.y < 20); planeAt(TOUCH, p); assert.ok(Math.abs(p.y + 0.3) < 0.01);
+  for (let t = 0.1, last = -1e9; t < 11; t += 0.1) { planeAt(t, q); assert.ok(q.x > last, "never rolls back"); last = q.x; }
+  carAt(1, p, q); assert.ok(Math.hypot(p.x - BAY[0], -p.z - BAY[1]) < 0.01);
+  const bays: number[][] = plans.parking.bays.car, i = bays.findIndex((b) => b[0] === BAY[0] && b[1] === BAY[1]), roll = (n: number) => { const v = Math.sin(n * 12.9898 + 78.233 + 37.719) * 43758.5453; return v - Math.floor(v); }; // the same rule as `parked` in src/lib/plans.ts
+  const order = bays.map((_, n) => n).sort((x, y) => roll(x) - roll(y)); assert.ok(i >= 0 && order.indexOf(i) >= Math.round(bays.length * 0.88));
 });

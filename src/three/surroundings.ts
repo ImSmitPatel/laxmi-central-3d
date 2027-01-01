@@ -13,7 +13,8 @@ import { paintStation, stationModel, trackMasts, type StationData } from "./stat
 import { gardenFittings, paintGarden, type Garden } from "./garden";
 import { paintPlayground, playgroundFittings, type Playground } from "./playground";
 import { CREAM, metroStation, metroTrains, TEAL } from "./metro";
-import { metroRun, nextCall, pointAt, trainsAt } from "./metroRun";
+import { landingPlane, localTrain } from "./actors";
+import { boarding, metroRun, nextCall, pointAt, trainsAt } from "./metroRun";
 import { airport, paintAirport, paintField, planNames, type AirportData } from "./airport";
 import type { Materials } from "./materials";
 
@@ -148,7 +149,7 @@ function groundText(text: string, width: number, under?: string) {
 }
 
 /** The moving metro trains: `place` puts them where they are after this many seconds, `at` only says where that is, `next` is the wait for a train at Central Park station. */
-export interface Trains { place: (t: number) => void; at: (t: number) => [number, number][]; next: (t: number) => number }
+export interface Trains { place: (t: number) => void; at: (t: number) => [number, number][]; next: (t: number) => number; /** See metroRun.ts. */ board: (t: number, lead: number) => { start: number; train: number } | null; /** The point this many metres ahead of the middle of a train. */ ahead: (t: number, train: number, d: number) => [number, number] }
 /** Built in small steps; run it with inStages. */
 export function* buildSurroundings(d: Data, M: Materials): Generator<void, THREE.Group> {
   const g = new THREE.Group();
@@ -287,7 +288,7 @@ export function* buildSurroundings(d: Data, M: Materials): Generator<void, THREE
   const stop = landmarks.find((l) => l.kind === "Metro"), here = stop && d.stations.find((q) => Math.hypot(q[0] - stop.at[0], q[1] - stop.at[1]) < 160); // Central Park station is modelled in full; the others stay simple blocks in the same colours
   if (here) { const s = metroStation(d.rail.map((q) => pairs(q)), pairs(here)); add(s.p.build(), M.roof); add(s.pane.build(), M.pane); add(s.lamp.build(), M.lamplit); }
   const run = metroRun(d.rail.map((q) => pairs(q)), d.stations.map((q) => pairs(q)), here && pairs(here));
-  if (run) { const t = metroTrains(run, M); g.add(t.group); g.userData.trains = { place: t.place, at: (s: number) => trainsAt(run, s).map(({ track, at }) => pointAt(track, at)), next: (s: number) => nextCall(run, s) } satisfies Trains; }
+  if (run) { const t = metroTrains(run, M); g.add(t.group); g.userData.trains = { place: t.place, at: (s: number) => trainsAt(run, s).map(({ track, at }) => pointAt(track, at)), next: (s: number) => nextCall(run, s), board: (s: number, lead: number) => boarding(run, s, lead), ahead: (s: number, n: number, d: number) => { const w = trainsAt(run, s)[n]; return pointAt(w.track, w.at + d); } } satisfies Trains; }
   const halls = new Tris(); // openings of the other stations, at the two ends the track runs through: wall-coloured by day, lit in the evening
   const across = (a: number[], b: number[]) => { const o = (p: number[], q: number[], e: number[]) => (q[0] - p[0]) * (e[1] - p[1]) - (q[1] - p[1]) * (e[0] - p[0]); return d.rail.some((l) => { const t = pairs(l); return t.some((p, i) => i > 0 && o(a, b, p) * o(a, b, t[i - 1]) < 0 && o(p, t[i - 1], a) * o(p, t[i - 1], b) < 0); }); };
   d.stations.forEach((q) => { if (q === here) return; const r = pairs(q), wall = col(CREAM), roof = col(TEAL); r.forEach(([x, y], i) => { const [u, v] = r[(i + 1) % r.length], L = Math.hypot(u - x, v - y) || 1, out = [((v - y) / L) * 0.25, ((x - u) / L) * 0.25], at = (d: number) => [x + ((u - x) * d) / L + out[0], y + ((v - y) * d) / L + out[1]], face = (t: Tris, [a, b]: number[], [c, e]: number[], lo: number, hi: number) => [[a, b, lo], [c, e, lo], [c, e, hi], [a, b, lo], [c, e, hi], [a, b, hi]].forEach(([X, Y, h]) => t.v(X, h, Y, wall));
@@ -305,7 +306,7 @@ export function* buildSurroundings(d: Data, M: Materials): Generator<void, THREE
   yield; g.add(fuelStation(M.roof)); yield; g.add(parkPlanting(d.centralPark, M.crown)); yield; add(parkStructures(d.centralPark), M.roof).position.y = -0.3; yield;
   add(schoolFittings(d.schools), M.roof); add(playgroundFittings(d.playground), M.roof, 0, true); add(gardenFittings(d.garden), M.roof, 0, true); yield;
   g.add(flyovers(M)); yield;
-  if (d.station) { g.add(stationModel(d.station, M)); yield; add(trackMasts(d.station), M.roof); yield; }
+  if (d.station) { const t = localTrain(pairs(d.station.tracks[5]), d.station.model.at, d.station.model.turn, M); g.userData.local = t; g.add(t.group); g.add(stationModel(d.station, M)); yield; add(trackMasts(d.station), M.roof); yield; }
   const amph = add(amphitheatre(), M.roof, 0, true); amph.position.set(d.amph[0], -0.3, -d.amph[1]); amph.rotation.y = d.amph[2];
   yield; const iskcon = add(temple(), M.roof); iskcon.position.set(d.temple[0], -0.3, -d.temple[1]); iskcon.rotation.y = d.temple[2];
 
@@ -337,6 +338,7 @@ export function* buildAirport(a: Airfield, M: Materials): Generator<void, THREE.
   a.roads.forEach((q) => land.strip(pairs(q, 1), q[0], G, col(q[0] > 8 ? "#4c4e51" : "#55575a"))); a.roads.filter((q) => q[0] > 8 && q[0] < 14).forEach((q) => strip(pairs(q, 1), 0.35, "#d2cdbf")); yield;
   paintAirport(a, fill, strip); layer(-9.9); yield; // over them
   g.add(yield* airport(a, M)); yield;
+  const plane = landingPlane(M); g.userData.plane = plane; g.add(plane.group); yield;
   for (const n of planNames(a)) { const t = groundText(n.lines[0], n.width, n.lines[1]); t.position.set(n.at[0], -0.28, -n.at[1]); t.rotation.y = n.turn; g.add(t); yield; }
   return g;
 }

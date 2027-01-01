@@ -52,7 +52,7 @@ function coach(panels: string[], nose: boolean, pantograph: boolean) {
 }
 
 /** Local axes at a point of the line: +z looks towards `to`. */
-const facing = (at: number[], to: number[], h: number) => new THREE.Matrix4().makeRotationY(Math.atan2(to[0] - at[0], -(to[1] - at[1]))).setPosition(at[0], h, -at[1]);
+export const facing = (at: number[], to: number[], h: number) => new THREE.Matrix4().makeRotationY(Math.atan2(to[0] - at[0], -(to[1] - at[1]))).setPosition(at[0], h, -at[1]);
 
 /** The part of each track near the station, north to south. */
 function tracks(rail: Ring[], station: Ring) {
