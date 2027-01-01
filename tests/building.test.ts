@@ -44,7 +44,7 @@ test("enquiry validation", () => {
 });
 test("surroundings line up with the plot and keep it clear", () => {
   const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")), d = read("../public/data/surroundings.json"), l = read("../src/data/landmarks.json");
-  assert.equal(l.length, 19); assert.ok(d.buildings.length > 2500); assert.ok(d.rail.length > 0);
+  assert.equal(l.length, 19); assert.ok(d.buildings.length > 1700 && d.buildings.length < 2200, "small buildings not thinned: run tools/osm/thin.py"); assert.ok(d.rail.length > 0);
   for (const b of d.buildings) for (let i = 2; i < b.length; i += 2) assert.ok(!(Math.abs(b[i]) < 25 && Math.abs(b[i + 1]) < 20), "building inside the plot");
   const inside = (x: number, y: number, r: number[]) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > y !== r[j + 1] > y && x < ((r[j] - r[i]) * (y - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
   const golf = l.find((x: any) => x.kind === "Golf");
