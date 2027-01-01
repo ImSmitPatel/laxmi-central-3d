@@ -169,6 +169,11 @@ test("Kopra Flyover lifts the highway over the crossing road and meets the groun
   for (const [x, y] of [[-528, -1736], [-279, -1525], [-136, -1490]]) assert.ok(flyoverHeight(x, y) < 0.1, "flyover ends in the air");
 });
 
+test("BD Somani School's marker stands on the school's own building", () => {
+  const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")), { at: [x, y] } = read("../src/data/landmarks.json").find((m: any) => m.id === "bd-somani-international-school");
+  assert.ok(read("../public/data/surroundings.json").buildings.some((b: number[]) => { const u = b.filter((_, i) => i > 1 && i % 2 === 0), v = b.filter((_, i) => i > 1 && i % 2); return b[1] === 1 && x > Math.min(...u) && x < Math.max(...u) && y > Math.min(...v) && y < Math.max(...v); }));
+});
+
 test("the airport keeps its real size and place south of Kharghar", () => {
   const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")), a = read("../public/data/airport.json"), m = read("../src/data/landmarks.json").find((x: any) => x.kind === "Airport");
   const [x0, y0, x1, y1] = a.runway; assert.ok(Math.abs(Math.hypot(x1 - x0, y1 - y0) - 3700) < 30, "runway length");

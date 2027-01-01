@@ -176,7 +176,7 @@ SC = json.load(open(os.path.join(os.path.dirname(__file__), 'schools.json'))); S
 landmarks = [ # screenshot pins; polygon and building emphasis come from the matching map feature
     ('Central Park', 'Park', T(73.06683, 19.05519), 'Central Park'), *[(f'Central Park, Sector {n}', 'Park', None, f'@park{n}') for n in (24, 25)], *[(f'Residential and commercial zone, Sector {n}', 'Zone', None, f'@drc{n}') for n in (24, 25)], ('Kharghar Valley Golf Course', 'Golf', T(73.06552, 19.05632), 'Kharghar Valley Golf Course'),
     ('ISKCON Temple', 'Temple', temple_xy(0, 0), '@iskcon'),
-    ('Pandavkada Waterfalls', 'Waterfall', (-3035, 885), None), ('Driving Range Waterfall', 'Waterfall', (S0, -157), None), ('BD Somani International School', 'School', T(73.07789, 19.05700), None),
+    ('Pandavkada Waterfalls', 'Waterfall', (-3035, 885), None), ('Driving Range Waterfall', 'Waterfall', (S0, -157), None), ('BD Somani International School', 'School', (-174, 664), None),
     ('Ramsheth Thakur Public School', 'School', T(73.07652, 19.05187), 'Ramsheth Thakur Public School'), ('Vishwajyot International School', 'School', tuple(SC['yard'][:2]), '@vishwajyot'),
     ('Sector 19 Playground', 'Park', T(73.07680, 19.05037), '@playground'), ('Children’s Park, Sector 19', 'Park', T(73.07655, 19.04838), '@children'),
     ('Sanjivani International School', 'School', T(73.08097, 19.04807), 'Sanjivani International School'), ('Tata Hospital (ACTREC)', 'Hospital', None, '@tata'), ('Bharat Petroleum CNG Station', 'Fuel', (-4, 54), None), ('Central Park metro station', 'Metro', T(73.07600, 19.05361), None)]
