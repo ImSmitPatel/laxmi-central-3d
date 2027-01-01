@@ -32,6 +32,7 @@ function placeShot(id: string, close: boolean): { pos: V; at: V } {
   if (close && l.kind === "Waterfall") return { at: [x, h - 50, -y], pos: [x + (l.id.startsWith("pandav") ? 520 : 430), h + 15, -y + 60] }; // they face the valley, east
   if (l.kind === "Fuel") return close ? { at: [x - 2, 1, -y - 1], pos: [x + 9, 27, -y - 76] } : { at: [x * 0.5, 26, -y * 0.6], pos: [x + 105, 95, -y - 150] }; // seen from the main road
   if (close && id === "central-park") return { at: [x - 30, 0, -y + 75], pos: [x + 235, 225, -y - 125] }; // the amphitheatre with the park around it
+  if (close && l.kind === "Rail") return { at: [x + 5, 0, -y - 35], pos: [x - 15, 175, -y - 370] }; // across the highway: skywalk and ticket building in front, car park roof behind
   if (close) { const r = { Golf: 900, Park: 420, Temple: 250, Hospital: 640 }[l.kind] ?? 260, n = l.kind === "Temple" ? 25 : 0; return { at: [x, h + 8, -y - n], pos: [x + r * 0.42, h + r * 0.5, -y - n - r * 0.8] }; }
   const D = Math.hypot(x, y), b = D > 900 ? 420 : 330, a = Math.atan2(y, x) + (D > 900 ? 0.12 : 0.5), f = D > 900 ? 0.22 : 0.5;
   return { at: [x * f, D > 900 ? 60 : 20, -y * f], pos: [-Math.cos(a) * b, D > 900 ? 230 : 190, Math.sin(a) * b] };
@@ -130,7 +131,7 @@ function Rig({ stage, setStage, onSlow }: { stage: Stage; setStage: (s: Stage) =
       c.autoRotate = idle.current > 6; c.autoRotateSpeed = 0.5; c.update(); invalidate();
     } else c.autoRotate = false;
     // keep the model inside the viewport while panning
-    const R = stage.kind === "building" ? (wide ? 3000 : 30) : 16, Y = stage.kind === "building" ? 95 + (exploded ? 70 : 0) : 4, y0 = stage.kind === "building" ? 4 : 0;
+    const R = stage.kind === "building" ? (wide ? 3300 : 30) : 16, Y = stage.kind === "building" ? 95 + (exploded ? 70 : 0) : 4, y0 = stage.kind === "building" ? 4 : 0;
     const q = c.target, x = THREE.MathUtils.clamp(q.x, -R, R), y = THREE.MathUtils.clamp(q.y, y0, Y), z = THREE.MathUtils.clamp(q.z, -R, R);
     if (x !== q.x || y !== q.y || z !== q.z) { q.set(x, y, z); }
   });
@@ -182,7 +183,7 @@ function makeExterior() {
 }
 /** True when the tower stands between the camera and a label. */
 const tower = new THREE.Box3(new THREE.Vector3(-22, 0, -18), new THREE.Vector3(22, 88, 18)), ray = new THREE.Ray(), hit = new THREE.Vector3();
-const POLE: Record<string, number> = { "central-park": 260, "kharghar-valley-golf-course": 165, "iskcon-temple": 85, "central-park-metro-station": 60, "bd-somani-international-school": 95, "pandavkada-waterfalls": 60, "driving-range-waterfall": 60 };
+const POLE: Record<string, number> = { "central-park": 260, "kharghar-valley-golf-course": 165, "iskcon-temple": 85, "central-park-metro-station": 60, "bd-somani-international-school": 95, "pandavkada-waterfalls": 60, "driving-range-waterfall": 60, "kharghar-railway-station": 150 };
 /** Labels on screen. Html positions each one at its marker; LabelLayout then shifts them apart. */
 const tags = new Map<string, { el: HTMLElement; at: THREE.Vector3; rank: number }>();
 function Tag({ id, at, rank, children }: { id: string; at: THREE.Vector3; rank: number; children: React.ReactNode }) {

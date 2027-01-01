@@ -44,7 +44,7 @@ test("enquiry validation", () => {
 });
 test("surroundings line up with the plot and keep it clear", () => {
   const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")), d = read("../public/data/surroundings.json"), l = read("../src/data/landmarks.json");
-  assert.equal(l.length, 18); assert.ok(d.buildings.length > 2500); assert.ok(d.rail.length > 0);
+  assert.equal(l.length, 19); assert.ok(d.buildings.length > 2500); assert.ok(d.rail.length > 0);
   for (const b of d.buildings) for (let i = 2; i < b.length; i += 2) assert.ok(!(Math.abs(b[i]) < 25 && Math.abs(b[i + 1]) < 20), "building inside the plot");
   const inside = (x: number, y: number, r: number[]) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > y !== r[j + 1] > y && x < ((r[j] - r[i]) * (y - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
   const golf = l.find((x: any) => x.kind === "Golf");
@@ -140,4 +140,15 @@ test("Shop 11 is walled on its west and north sides", () => {
   const wall = (x: number, y: number) => plans.ground.walls.some((w: number[][][]) => inRing(x, y, w[0]) && !w.slice(1).some((h) => inRing(x, y, h)));
   for (let y = -17; y < -2; y += 1) assert.ok(wall(-14.57, y), `west wall at ${y}`);
   for (let x = -14; x < 5; x += 1) assert.ok(wall(x, -1.45), `north wall at ${x}`);
+});
+
+test("Kharghar railway station sits on its tracks beside the highway", () => {
+  const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")), s = read("../public/data/station.json"), l = read("../src/data/landmarks.json"), main = read("../public/data/surroundings.json");
+  const m = s.model, c = Math.cos(m.turn), n = Math.sin(m.turn), own = (x: number, y: number) => [(x - m.at[0]) * c + (y - m.at[1]) * n, (y - m.at[1]) * c - (x - m.at[0]) * n], pts = (a: number[], from = 0) => { const o: number[][] = []; for (let i = from; i < a.length; i += 2) o.push([a[i], a[i + 1]]); return o; };
+  const place = l.find((x: any) => x.id === "kharghar-railway-station"); assert.ok(Math.hypot(place.at[0] - m.at[0], place.at[1] - m.at[1]) < 2); assert.ok(place.dist > 3400 && place.dist < 3700);
+  assert.equal(m.platforms.length, 5); assert.ok(m.platforms.every((p: number[]) => pts(p).every(([u, v]) => Math.abs(u) < 137 && Math.abs(v) < 37)), "platform outside the station roof");
+  const under = (r: number[], from: number) => pts(r, from).some(([x, y]) => { const [u, v] = own(x, y); return Math.abs(u) < 135 && Math.abs(v) < 35; });
+  assert.ok(!s.buildings.some((b: number[]) => under(b, 2)) && !s.roads.some((r: number[]) => under(r, 1)) && !s.trees.some((t: number[]) => under(t, 0)), "building, road or tree inside the station");
+  for (const b of s.buildings) { const r = pts(b, 2); assert.ok(r.reduce((k, [x, y], i) => { const [u, v] = r[(i + 1) % r.length]; return k + x * v - u * y; }, 0) > 0, "inside-out building"); }
+  const seen = new Set(main.buildings.map((b: number[]) => `${b[2]},${b[3]}`)); assert.ok(!s.buildings.some((b: number[]) => seen.has(`${b[2]},${b[3]}`)), "building drawn twice");
 });

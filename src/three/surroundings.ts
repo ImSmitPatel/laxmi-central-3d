@@ -8,6 +8,7 @@ import { amphitheatre } from "./amphitheatre";
 import { fuelStation } from "./fuelStation";
 import { PARK_GROUND, parkPlanting, parkStructures, type ParkData } from "./centralPark";
 import { paintGrounds, schoolFittings, type SchoolGrounds } from "./schoolGrounds";
+import { paintStation, stationModel, trackMasts, type StationData } from "./station";
 import type { Materials } from "./materials";
 
 /** Real context around the plot, prepared by tools/osm/build.py. Coordinates are flat [x, y, x, y…] metres in the CAD frame. */
@@ -16,9 +17,14 @@ interface Data {
   hills: Grid; patches: Grid[]; falls: number[][]; streams: number[][]; hillway: number[][]; river: number[][]; walks: number[][]; concrete: number[][]; corner: { tiers: number[][]; stage: number[]; round: number[]; gate: number[] }; bush: [number, number][]; buildings: number[][]; roads: number[][]; paths: number[][]; rail: number[][];
   stations: number[][]; water: number[][]; wetland: number[][]; park: number[][]; open: number[][]; golf: number[][]; sand: number[][]; trees: [number, number][]; pines: [number, number][]; temple: [number, number, number]; amph: [number, number, number]; centralPark: ParkData;
   schools: SchoolGrounds; hospital: { ring: number[]; drives: number[][]; courts: number[][]; field: number[]; lawn: number[] };
+  station?: StationData;
 }
+const JOIN = ["roads", "buildings", "water", "wetland", "park", "rail", "stations", "trees"] as const;
+type South = StationData & Pick<Data, (typeof JOIN)[number]>;
 let pending: Promise<Data> | null = null;
-export const loadSurroundings = () => (pending ??= fetch("/data/surroundings.json").then((r) => { if (!r.ok) throw new Error(`surroundings ${r.status}`); return r.json() as Promise<Data>; }).catch((e) => { pending = null; throw e; }));
+const read = <T,>(name: string) => fetch(`/data/${name}.json`).then((r) => { if (!r.ok) throw new Error(`${name} ${r.status}`); return r.json() as Promise<T>; });
+/** The main map, joined by the ground around the railway station to its south. The map still opens if that second file cannot load. */
+export const loadSurroundings = () => (pending ??= Promise.all([read<Data>("surroundings"), read<South>("station").catch(() => null)]).then(([d, s]) => (s ? { ...d, ...Object.fromEntries(JOIN.map((k) => [k, [...d[k], ...s[k]]])), station: s } : d)).catch((e) => { pending = null; throw e; }));
 
 const pairs = (a: number[], from = 0): Ring => { const o: Ring = []; for (let i = from; i + 1 < a.length; i += 2) o.push([a[i], a[i + 1]]); return o; };
 /** Collects raw triangles; far cheaper than thousands of small geometries. */
@@ -162,6 +168,7 @@ export function buildSurroundings(d: Data, M: Materials) {
   d.roads.forEach((q) => land.strip(pairs(q, 1), q[0] + 3.4, G, edge));
   d.roads.forEach((q) => land.strip(pairs(q, 1), q[0], G, q[0] > 8 ? main : tar));
   d.roads.filter((q) => q[0] > 8 && q[0] < 14).forEach((q) => land.strip(pairs(q, 1), 0.35, G, dash, false));
+  if (d.station) paintStation(d.station, (r, c) => land.fill(r, G, col(c)), (r, w, c) => land.strip(r, w, G, col(c), false));
   add(land.build(), M.flat, -10);
 
   // Hills from open terrain data
@@ -256,7 +263,7 @@ export function buildSurroundings(d: Data, M: Materials) {
     for (let i = 0; i + 1 < r.length; i++) {
       const [a, b] = [r[i], r[i + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = (-(b[1] - a[1]) / L) * 2.6, ny = ((b[0] - a[0]) / L) * 2.6;
       for (const s of [1, -1]) { const [p, o] = s > 0 ? [b, a] : [a, b], X = nx * s, Y = ny * s; [[p, 9.2], [o, 9.2], [o, 12], [p, 9.2], [o, 12], [p, 12]].forEach(([z, h]) => deck.v((z as number[])[0] + X, h as number, (z as number[])[1] + Y, under)); }
-      for (; left < L; left += 28) { const x = a[0] + ((b[0] - a[0]) * left) / L, y = a[1] + ((b[1] - a[1]) * left) / L; if (Math.hypot(x, y) < 2000) metro.add(new THREE.CylinderGeometry(0.9, 0.9, 9.5, 6).translate(x, 4.5, -y), "#b5b1a7"); }
+      for (; left < L; left += 28) { const x = a[0] + ((b[0] - a[0]) * left) / L, y = a[1] + ((b[1] - a[1]) * left) / L; if (Math.hypot(x, y) < 2000 || y < -1900) metro.add(new THREE.CylinderGeometry(0.9, 0.9, 9.5, 6).translate(x, 4.5, -y), "#b5b1a7"); }
       left -= L;
     }
   });
@@ -273,6 +280,7 @@ export function buildSurroundings(d: Data, M: Materials) {
   ["#2f5a37", "#3b6b3f"].forEach((c, k) => plant(pine(c), d.pines.filter((_, i) => i % 2 === k), 1.21));
   g.add(fuelStation(M.roof)); g.add(parkPlanting(d.centralPark, M.crown)); add(parkStructures(d.centralPark), M.roof).position.y = -0.3;
   add(schoolFittings(d.schools), M.roof);
+  if (d.station) { g.add(stationModel(d.station, M)); add(trackMasts(d.station), M.roof); }
   const amph = add(amphitheatre(), M.roof, 0, true); amph.position.set(d.amph[0], -0.3, -d.amph[1]); amph.rotation.y = d.amph[2];
   const iskcon = add(temple(), M.roof); iskcon.position.set(d.temple[0], -0.3, -d.temple[1]); iskcon.rotation.y = d.temple[2];
 

@@ -40,7 +40,7 @@ function paving() {
   return m;
 }
 /** Three-wheeler: dark hood, green body with a yellow band. */
-function rickshaw(p: Parts, x: number, y: number, turn: number) {
+export function rickshaw(p: Parts, x: number, y: number, turn: number) {
   const o = new Parts();
   o.add(box(2.4, 0.6, 1.25, 0, 0.62, 0, 0.12), GREEN).add(box(2.42, 0.16, 1.27, 0, 0.95, 0), "#e6c23a").add(box(1.75, 0.75, 1.2, -0.25, 1.4, 0, 0.2), "#24272a").add(box(0.08, 0.6, 1, 0.75, 1.35, 0), "#8fa7b0");
   for (const [a, b] of [[0.9, 0], [-0.75, 0.5], [-0.75, -0.5]]) o.add(cyl(0.24, 0.16, 0, 0, 0, 10).rotateX(Math.PI / 2).translate(a, 0.24, b), "#17191b");
