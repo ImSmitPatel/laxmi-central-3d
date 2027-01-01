@@ -10,6 +10,7 @@ import { PARK_GROUND, parkPlanting, parkStructures, type ParkData } from "./cent
 import { paintGrounds, schoolFittings, type SchoolGrounds } from "./schoolGrounds";
 import { flyovers } from "./flyover";
 import { paintStation, stationModel, trackMasts, type StationData } from "./station";
+import { CREAM, metroStation, TEAL } from "./metro";
 import { airport, paintAirport, paintField, planNames, type AirportData } from "./airport";
 import type { Materials } from "./materials";
 
@@ -276,7 +277,9 @@ export function* buildSurroundings(d: Data, M: Materials): Generator<void, THREE
       left -= L;
     }
   });
-  d.stations.forEach((q) => { const r = pairs(q), wall = col("#d5dadb"), roof = col("#7f9ea8"); r.forEach(([x, y], i) => { const [u, v] = r[(i + 1) % r.length]; [[x, y, 6], [u, v, 6], [u, v, 19], [x, y, 6], [u, v, 19], [x, y, 19]].forEach(([X, Y, h]) => deck.v(X, h, Y, wall)); }); deck.fill(r, 19, roof); });
+  const stop = landmarks.find((l) => l.kind === "Metro"), here = stop && d.stations.find((q) => Math.hypot(q[0] - stop.at[0], q[1] - stop.at[1]) < 160); // Central Park station is modelled in full; the others stay simple blocks in the same colours
+  if (here) add(metroStation(d.rail.map((q) => pairs(q)), pairs(here)), M.roof);
+  d.stations.forEach((q) => { if (q === here) return; const r = pairs(q), wall = col(CREAM), roof = col(TEAL); r.forEach(([x, y], i) => { const [u, v] = r[(i + 1) % r.length]; [[x, y, 6], [u, v, 6], [u, v, 19], [x, y, 6], [u, v, 19], [x, y, 19]].forEach(([X, Y, h]) => deck.v(X, h, Y, wall)); }); deck.fill(r, 19, roof); });
   add(deck.build(), M.roof); if (!metro.empty) add(metro.build(), M.roof); yield;
 
   // Trees

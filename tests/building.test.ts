@@ -178,3 +178,10 @@ test("the airport keeps its real size and place south of Kharghar", () => {
   for (const q of [...a.water, ...a.wetland, ...a.roads.map((r: number[]) => r.slice(1))]) for (let i = 0; i < q.length; i += 2) assert.ok(q[i + 1] <= -2599, "overlaps the main map");
   assert.equal(a.cargo.length, 2); const plan = readFileSync(new URL("../src/three/airportPlan.ts", import.meta.url), "utf8"); assert.ok(!/three"|extrude|box\(/.test(plan), "planned parts stay flat on the ground");
 });
+
+test("Central Park metro station has two tracks running through it for the parked train", () => {
+  const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")), d = read("../public/data/surroundings.json"), m = read("../src/data/landmarks.json").find((x: any) => x.kind === "Metro");
+  const near = d.stations.filter((q: number[]) => Math.hypot(q[0] - m.at[0], q[1] - m.at[1]) < 160); assert.equal(near.length, 1);
+  const xs = [0, 2, 4, 6].map((i) => near[0][i]), through = d.rail.filter((r: number[]) => r.some((_, i) => i % 2 === 0 && i + 3 < r.length && (r[i + 1] - m.at[1]) * (r[i + 3] - m.at[1]) < 0 && r[i] > Math.min(...xs) - 30 && r[i] < Math.max(...xs) + 30));
+  assert.equal(through.length, 2);
+});
